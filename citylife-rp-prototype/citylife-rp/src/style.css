@@ -22,6 +22,7 @@ button { cursor: pointer; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #79b3ff; outline-offset: 3px; }
 
 .entry-screen, .spawn-screen, .creator-screen, .game-screen { position: relative; width: 100%; height: 100%; min-height: 580px; overflow: hidden; background: #0a1019; }
+.entry-screen { overflow-x: hidden; overflow-y: auto; }
 .three-mount { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
 .three-mount canvas { display: block; width: 100%; height: 100%; outline: none; }
 .entry-world, .spawn-backdrop { position: absolute; inset: 0; }
@@ -226,3 +227,20 @@ h1 em, h2 em { font-style: normal; color: #79b5ff; }
   .location-card b { font-size: 9px; }
   .build-watermark { display: none; }
 }
+
+.account-panel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; max-width: 440px; margin: 0 0 16px; font-size: 13px; color: #dbe4ee; }
+.account-panel input { flex: 1 1 180px; padding: 9px 11px; background: #101a2dcc; color: #fff; border: 1px solid #ffffff33; border-radius: 4px; }
+.account-panel button { padding: 9px 14px; background: transparent; color: #fff; border: 1px solid #ffffff66; border-radius: 4px; cursor: pointer; }
+.account-panel button:disabled { opacity: .5; cursor: default; }
+
+.economy { position: fixed; right: 16px; top: 45%; transform: translateY(-50%); z-index: 30; width: 260px; max-height: 70vh; overflow: auto; color: #fff; font-size: 13px; text-align: right; }
+.economy button { margin: 3px; padding: 7px 11px; background: #101a2de6; color: #fff; border: 1px solid #ffffff55; border-radius: 4px; cursor: pointer; }
+.economy button:disabled { opacity: .45; }
+.economy-body { padding: 10px; background: #101a2df0; border-radius: 6px; text-align: left; }
+.economy input { width: 80px; padding: 6px; }
+
+.live-map { position: fixed; left: 16px; bottom: 76px; z-index: 25; width: 190px; height: 190px; border: 2px solid #ffffff66; border-radius: 50%; cursor: pointer; }
+.live-map.big { left: 50%; bottom: 50%; transform: translate(-50%, 50%); width: min(80vw, 80vh); height: min(80vw, 80vh); border-radius: 10px; }
+.chat { position: fixed; left: 16px; bottom: 280px; z-index: 26; width: 300px; color: #fff; font-size: 13px; text-shadow: 0 1px 2px #000; overflow-wrap: anywhere; }
+.chat p { margin: 3px 0; }
+.chat input { width: 100%; padding: 7px 9px; background: #101a2dcc; color: #fff; border: 1px solid #ffffff44; border-radius: 4px; }

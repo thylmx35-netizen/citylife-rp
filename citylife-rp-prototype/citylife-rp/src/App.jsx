@@ -1,5 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import GameScene from './GameScene.jsx';
+import EconomyPanel from './EconomyPanel.jsx';
+import MiniMap from './MiniMap.jsx';
+import Chat from './Chat.jsx';
+import AccountPanel from './AccountPanel.jsx';
+import { saveProfile } from './account.js';
+import { connectToRoom, sendSocketMessage } from './multiplayer.js';
 
 const defaults = {
   skin: '#c88f6b',
@@ -61,6 +67,11 @@ export default function App() {
   const [muted, setMuted] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [graphics, setGraphics] = useState('High');
+  const [adminKey, setAdminKey] = useState('');
+  const [room, setRoom] = useState(null);
+  const [onlinePlayers, setOnlinePlayers] = useState([]);
+  const [onlineStatus, setOnlineStatus] = useState('offline');
+  const networkRef = useRef({ socket: null, playerId: null, players: [], sendProfile: null });
 
   useEffect(() => {
     if (!notice) return;
@@ -77,6 +88,87 @@ export default function App() {
   }, [step]);
 
   const updateCharacter = (key, value) => setCharacter((current) => ({ ...current, [key]: value }));
+
+  const handleNetworkMessage = (message) => {
+    if (message.type === 'welcome') {
+      networkRef.current.playerId = message.playerId;
+      networkRef.current.players = message.players || [];
+      setOnlinePlayers(message.players || []);
+      setRoom({ code: message.roomCode, isOwner: Boolean(message.isOwner), maxPlayers: message.maxPlayers });
+      setRoomCode(message.roomCode);
+      setOnlineStatus('connected');
+      setNotice(message.isOwner ? `Dünyan oluşturuldu. Davet kodun: ${message.roomCode}` : `${message.roomCode} odasına bağlandın.`);
+      return;
+    }
+    if (message.type === 'playerJoined' || message.type === 'playerUpdated' || message.type === 'playerMoved') {
+      const incoming = message.player;
+      if (!incoming || incoming.id === networkRef.current.playerId) return;
+      const next = [...networkRef.current.players.filter((item) => item.id !== incoming.id), incoming];
+      networkRef.current.players = next;
+      setOnlinePlayers(next);
+      return;
+    }
+    if (message.type === 'playerLeft') {
+      const next = networkRef.current.players.filter((item) => item.id !== message.playerId);
+      networkRef.current.players = next;
+      setOnlinePlayers(next);
+      setNotice(`${message.name || 'Bir oyuncu'} şehirden ayrıldı.`);
+      return;
+    }
+    if (message.type === 'ownerChanged') {
+      if (message.playerId === networkRef.current.playerId) {
+        setRoom((current) => current ? { ...current, isOwner: true } : current);
+        setNotice('Oda sahibi artık sensin.');
+      }
+      return;
+    }
+    if (message.type === 'chat') {
+      window.dispatchEvent(new CustomEvent('citylife-chat', { detail: message }));
+      return;
+    }
+    if (message.type === 'reconnecting') {
+      setOnlineStatus('offline');
+      setNotice(`Bağlantı koptu, yeniden deneniyor (${message.attempt}/6)…`);
+      return;
+    }
+    if (message.type === 'disconnected') {
+      setOnlineStatus('offline');
+      setNotice('Multiplayer bağlantısı kesildi. Sayfayı yenileyip tekrar katılabilirsin.');
+    }
+  };
+
+  const createOnlineRoom = async () => {
+    if (!playerName.trim()) return setNotice('Önce oyuncu adını yaz.');
+    if (!adminKey.trim()) return setNotice('Dünya oluşturmak için yönetici anahtarını gir.');
+    setOnlineStatus('connecting');
+    setNotice('Multiplayer sunucusuna bağlanılıyor...');
+    try {
+      const socket = await connectToRoom({ action: 'createRoom', name: playerName.trim(), adminKey: adminKey.trim(), onMessage: handleNetworkMessage });
+      networkRef.current.socket = socket;
+      networkRef.current.sendProfile = (profile) => sendSocketMessage(socket, { type: 'profile', profile });
+      setStep('character');
+    } catch (error) {
+      setOnlineStatus('offline');
+      setNotice(error.message || 'Dünya oluşturulamadı.');
+    }
+  };
+
+  const attemptRoomJoin = async () => {
+    if (!playerName.trim()) return setNotice('Önce kullanıcı adını yaz.');
+    if (!roomCode.trim()) return setNotice('Katılmak için oda kodu gir.');
+    setOnlineStatus('connecting');
+    setNotice('Odaya bağlanılıyor...');
+    try {
+      const socket = await connectToRoom({ action: 'joinRoom', name: playerName.trim(), code: roomCode.trim(), onMessage: handleNetworkMessage });
+      networkRef.current.socket = socket;
+      networkRef.current.sendProfile = (profile) => sendSocketMessage(socket, { type: 'profile', profile });
+      setStep('character');
+    } catch (error) {
+      setOnlineStatus('offline');
+      setNotice(error.message || 'Odaya katılınamadı.');
+    }
+  };
+
   const startCharacter = () => {
     if (!playerName.trim()) {
       setNotice('Önce karakter adını yazmalısın.');
@@ -85,13 +177,14 @@ export default function App() {
     setStep('character');
   };
 
-  const attemptRoomJoin = () => {
-    if (!playerName.trim()) return setNotice('Önce kullanıcı adını yaz.');
-    if (!roomCode.trim()) return setNotice('Katılmak için oda kodu gir.');
-    setNotice('Çevrimiçi oda sunucusu henüz bağlanmadı. Şu an şehir önizlemesi oynanabilir.');
+  const enterCity = () => {
+    const profile = { name: playerName.trim(), character, spawn };
+    networkRef.current.sendProfile?.(profile);
+    setStep('game');
+    saveProfile(profile)
+      .then((saved) => saved && setNotice('Karakterin kaydedildi.'))
+      .catch((error) => setNotice(`Karakter kaydedilemedi: ${error.message}`));
   };
-
-  const enterCity = () => setStep('game');
 
   if (step === 'entry') {
     return (
@@ -100,17 +193,21 @@ export default function App() {
         <div className="entry-vignette" />
         <header className="topbar"><Brand /><div className="topbar-right"><span className="status-dot" /> DEVELOPMENT BUILD <span className="topbar-divider" /> WEB CLIENT 0.1</div></header>
         <section className="entry-content">
+          <AccountPanel onProfile={(p) => { setPlayerName(p.name); setCharacter({ ...defaults, ...p.character }); setSpawn(p.spawn); }} />
           <div className="eyebrow"><span className="eyebrow-line" /> YOUR CITY. YOUR STORY.</div>
           <h1>Şehir seni<br /><em>bekliyor.</em></h1>
           <p className="entry-copy">Kendi hikâyeni yaz. Yeni sokaklar keşfet, karakterini oluştur ve CITYLIFE dünyasına adım at.</p>
           <div className="entry-card">
             <label className="field-label" htmlFor="player-name">OYUNCU ADI</label>
             <div className="input-wrap"><span className="input-prefix">@</span><input id="player-name" maxLength={18} placeholder="Oyuncu adını gir..." value={playerName} onChange={(e) => setPlayerName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && startCharacter()} /></div>
-            <button className="primary-button" onClick={startCharacter}>ŞEHRE GİR <Icon name="arrow" /></button>
+            <button className="primary-button" onClick={startCharacter}>TEK OYUNCULU GİR <Icon name="arrow" /></button>
             <div className="entry-separator"><span /> <small>VEYA DAVET KODU</small> <span /></div>
             <div className="input-wrap code-input"><input maxLength={12} placeholder="Örn. CL-7K2P9" value={roomCode} onChange={(e) => setRoomCode(e.target.value.toUpperCase())} /></div>
             <button className="secondary-button" onClick={attemptRoomJoin}>ODA KODUYLA KATIL <Icon name="users" /></button>
-            <div className="online-note"><span className="amber-dot" /> Çevrimiçi oda sistemi sonraki bağlantı aşamasında etkinleşecek.</div>
+            <div className="entry-separator"><span /> <small>SADECE DÜNYA SAHİBİ</small> <span /></div>
+            <div className="input-wrap code-input"><input type="password" placeholder="Yönetici anahtarı" value={adminKey} onChange={(e) => setAdminKey(e.target.value)} autoComplete="off" /></div>
+            <button className="secondary-button" onClick={createOnlineRoom}>YENİ DÜNYA OLUŞTUR <Icon name="arrow" /></button>
+            <div className="online-note"><span className={onlineStatus === 'connected' ? 'status-dot' : 'amber-dot'} /> {onlineStatus === 'connecting' ? 'Sunucuya bağlanılıyor...' : onlineStatus === 'connected' ? `Çevrimiçi · ${onlinePlayers.length + 1} oyuncu` : 'Oda oluşturmak için yönetici anahtarı gerekir. Tek oyunculu şehir önizlemesi de kullanılabilir.'}</div>
           </div>
           <div className="entry-footer"><span><b>01</b> KARAKTERİNİ OLUŞTUR</span><i /> <span><b>02</b> ŞEHRİ KEŞFET</span><i /> <span><b>03</b> KENDİ HİKÂYENİ YAZ</span></div>
         </section>
@@ -152,13 +249,15 @@ export default function App() {
 
   return (
     <main className="game-screen">
-      <GameScene mode="game" character={character} night={night} graphics={graphics} onNotice={setNotice} spawn={spawn} />
+      <GameScene mode="game" character={character} night={night} graphics={graphics} onNotice={setNotice} spawn={spawn} networkRef={networkRef} />
       <div className="game-vignette" />
-      <header className="game-top-left"><div className="hud-brand"><Brand compact /></div><div className="player-card"><div className="player-avatar">{playerName.slice(0, 1).toUpperCase() || 'C'}</div><div><b>{playerName || 'Şehir Sakini'}</b><small>VATANDAŞ · ID 0001</small></div><span className="player-online" /></div></header>
+      <EconomyPanel />
+      <header className="game-top-left"><div className="hud-brand"><Brand compact /></div><div className="player-card"><div className="player-avatar">{playerName.slice(0, 1).toUpperCase() || 'C'}</div><div><b>{playerName || 'Şehir Sakini'}</b><small>{room ? `${room.isOwner ? 'DÜNYA SAHİBİ' : 'VATANDAŞ'} · ${onlinePlayers.length + 1} OYUNCU` : 'TEK OYUNCULU ÖNİZLEME'}</small></div><span className="player-online" /></div></header>
       <div className="game-top-right"><div className="clock-card"><small>ŞEHİR SAATİ</small><b>{night ? '23:42' : '16:28'}</b><span>{night ? 'GECE · AÇIK' : 'GÜNDÜZ · AÇIK'}</span></div><button className="game-icon-button" onClick={() => setNight((v) => !v)} title="Gündüz/gece"><span>{night ? '☾' : '☀'}</span></button><button className="game-icon-button" onClick={() => setMuted((v) => !v)} title="Ses aç/kapat"><Icon name="volume" /></button><button className="game-icon-button" onClick={() => setMenuOpen(true)} title="Menü"><Icon name="settings" /></button></div>
-      <div className="location-card"><span className="location-pin">⌖</span><div><small>ŞU AN BULUNDUĞUN YER</small><b>{spawn}</b></div></div>
-      <div className="minimap"><div className="map-grid"><span className="map-road map-road-a"/><span className="map-road map-road-b"/><span className="map-road map-road-c"/><span className="map-player"/><span className="map-water"/></div><div className="map-caption"><span>⌖</span> CITYLIFE / MERKEZ</div></div>
-      <div className="controls-hint"><span><b>W A S D</b> HAREKET</span><i /><span><b>SHIFT</b> KOŞ</span><i /><span><b>SPACE</b> ZIPLA</span><i /><span><b>MOUSE</b> KAMERA</span><i /><span><b>ESC</b> MENÜ</span></div>
+      <div className="location-card"><span className="location-pin">⌖</span><div><small>{room ? `ODA KODU · ${room.code}` : 'ŞU AN BULUNDUĞUN YER'}</small><b>{spawn}</b></div></div>
+      <MiniMap networkRef={networkRef} />
+      <Chat networkRef={networkRef} />
+      <div className="controls-hint"><span><b>W A S D</b> HAREKET</span><i /><span><b>SHIFT</b> KOŞ</span><i /><span><b>SPACE</b> ZIPLA</span><i /><span><b>MOUSE</b> KAMERA</span><i /><span><b>F</b> ARACA BİN / İN</span><i /><span><b>ESC</b> MENÜ</span></div>
       <div className="crosshair" />
       {menuOpen && <div className="pause-overlay"><div className="pause-panel"><div className="pause-head"><Brand compact /><button className="icon-button" onClick={() => setMenuOpen(false)}><Icon name="close" /></button></div><div className="step-kicker">OYUN MENÜSÜ</div><h2>Bir mola<br /><em>verelim.</em></h2><div className="setting-row"><div><b>Grafik kalitesi</b><small>Görüntü ve performans dengesi</small></div><select value={graphics} onChange={(e) => setGraphics(e.target.value)}><option>Low</option><option>Medium</option><option>High</option><option>Ultra</option></select></div><div className="setting-row"><div><b>Şehir zamanı</b><small>Gündüz ve gece görünümü</small></div><button className="secondary-small" onClick={() => setNight((v) => !v)}>{night ? 'Gece' : 'Gündüz'}</button></div><div className="setting-row"><div><b>Ses efektleri</b><small>Bu prototipte ses paketi bağlı değil</small></div><button className="secondary-small" onClick={() => setMuted((v) => !v)}>{muted ? 'Kapalı' : 'Açık'}</button></div><button className="primary-button resume-button" onClick={() => setMenuOpen(false)}>OYUNA DÖN <Icon name="arrow" /></button><button className="text-button leave-button" onClick={() => { setMenuOpen(false); setStep('entry'); }}>ANA MENÜYE DÖN</button></div></div>}
       {notice && <div className="toast game-toast">{notice}</div>}

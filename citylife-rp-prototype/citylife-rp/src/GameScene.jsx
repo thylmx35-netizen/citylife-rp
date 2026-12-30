@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createCityLife } from './life.js';
 import * as THREE from 'three';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -152,6 +153,7 @@ function makeCar(parent, x, z, color = '#263f56', rotation = 0, shared = {}) {
   car.position.set(x, 0, z);
   car.rotation.y = rotation;
   parent.add(car);
+  (parent.userData.cars ||= []).push(car);
 }
 
 function createCity(scene, night, graphics) {
@@ -352,7 +354,7 @@ function createPreview(scene) {
   }
 }
 
-export default function GameScene({ mode = 'game', character, night = false, graphics = 'High', onNotice, spawn = 'Merkez Meydanı' }) {
+export default function GameScene({ mode = 'game', character, night = false, graphics = 'High', onNotice, spawn = 'Merkez Meydanı', networkRef = null }) {
   const mountRef = useRef(null);
 
   useEffect(() => {
@@ -416,6 +418,10 @@ export default function GameScene({ mode = 'game', character, night = false, gra
     }
     scene.add(player);
 
+    const life = mode === 'game' ? createCityLife({ scene, hemi, sun, night, graphics, makeCharacter, makeCar }) : null;
+    const beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 30, 20, 1, true), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
+    beacon.visible = false;
+    scene.add(beacon);
     const keys = Object.create(null);
     let yaw = 0;
     let pitch = 0.16;
@@ -424,21 +430,77 @@ export default function GameScene({ mode = 'game', character, night = false, gra
     let elapsed = 0;
     let lastTime = performance.now();
     let animationId = 0;
-    let dragged = false;
+    let lastNetworkSend = 0;
+    const remoteAvatars = new Map();
     let pointerLocked = false;
     const clock = new THREE.Clock();
 
+    const cars = scene.userData.cars || [];
+    let car = null;
+    let carSpeed = 0;
+    let stride = 0;
+    let zoom = 1;
+    let lastLook = 0;
+    const velocity = new THREE.Vector3();
+    let audio = null;
+    let engine = null;
+    const beep = (freq, length, volume, type = 'triangle') => {
+      if (!audio) return;
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.type = type;
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(volume, audio.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + length);
+      osc.connect(gain).connect(audio.destination);
+      osc.start();
+      osc.stop(audio.currentTime + length);
+    };
+    const toggleCar = () => {
+      if (car) {
+        if (Math.abs(carSpeed) > 3) return onNotice?.('İnmek için önce yavaşla.');
+        const h = car.rotation.y;
+        const side = [-1, 1].map((d) => [car.position.x + Math.cos(h) * 2 * d, car.position.z - Math.sin(h) * 2 * d]).find(([x, z]) => !blocked(x, z));
+        if (!side) return onNotice?.('Kapının önü kapalı.');
+        player.position.set(side[0], 0, side[1]);
+        player.visible = true;
+        car = null;
+        carSpeed = 0;
+        engine?.osc.stop();
+        engine = null;
+        return;
+      }
+      const near = cars.find((c) => c.position.distanceTo(player.position) < 4);
+      if (!near) return onNotice?.('Yakında binilecek araç yok.');
+      car = near;
+      player.visible = false;
+      yaw = car.rotation.y;
+      velocity.set(0, 0, 0);
+      if (audio) {
+        engine = { osc: audio.createOscillator(), gain: audio.createGain() };
+        engine.osc.type = 'sawtooth';
+        engine.gain.gain.value = 0.025;
+        engine.osc.connect(engine.gain).connect(audio.destination);
+        engine.osc.start();
+      }
+    };
     const onKeyDown = (event) => {
+      if (event.target.closest?.('input, textarea')) return;
       keys[event.code] = true;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
-      if (event.code === 'KeyE' && !event.repeat && mode === 'game' && onNotice) onNotice('Etkileşim noktaları bir sonraki geliştirme aşamasında eklenecek.');
-      if (event.code === 'KeyF' && !event.repeat && mode === 'game' && onNotice) onNotice('Araç sistemi sonraki geliştirme aşamasında eklenecek.');
+      if (mode !== 'game' || event.repeat) return;
+      if (!audio && window.AudioContext) audio = new AudioContext();
+      if (event.code === 'KeyF') toggleCar();
+      if (event.code === 'KeyE') onNotice?.('Burada henüz etkileşim yok.');
     };
+    const onBlur = () => Object.keys(keys).forEach((k) => { keys[k] = false; });
+    const onWheel = (event) => { zoom = clamp(zoom + event.deltaY * 0.001, 0.6, 1.6); };
     const onKeyUp = (event) => { keys[event.code] = false; };
     const onMouseMove = (event) => {
       if (mode !== 'game') return;
       if (document.pointerLockElement === renderer.domElement) {
         yaw -= event.movementX * 0.0022;
+        lastLook = performance.now();
         pitch = clamp(pitch + event.movementY * 0.0017, -0.08, 0.58);
       }
     };
@@ -459,6 +521,8 @@ export default function GameScene({ mode = 'game', character, night = false, gra
     if (mode === 'game') {
       window.addEventListener('keydown', onKeyDown, { passive: false });
       window.addEventListener('keyup', onKeyUp);
+      window.addEventListener('blur', onBlur);
+      renderer.domElement.addEventListener('wheel', onWheel, { passive: true });
       window.addEventListener('mousemove', onMouseMove);
       document.addEventListener('pointerlockchange', onPointerLockChange);
       renderer.domElement.addEventListener('click', onCanvasClick);
@@ -466,6 +530,79 @@ export default function GameScene({ mode = 'game', character, night = false, gra
     window.addEventListener('resize', onResize);
 
     const blocked = (x, z) => colliders.some((box) => x > box.minX - 0.55 && x < box.maxX + 0.55 && z > box.minZ - 0.55 && z < box.maxZ + 0.55);
+
+    const makeNameTag = (label) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = 'rgba(7, 15, 25, 0.78)';
+      ctx.strokeStyle = 'rgba(135, 188, 255, 0.75)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.roundRect(8, 8, 496, 112, 22);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f0f6ff';
+      ctx.font = '700 42px Arial';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(label || 'Oyuncu').slice(0, 18), 256, 64);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
+      sprite.scale.set(2.6, 0.65, 1);
+      sprite.position.y = 2.95;
+      sprite.userData.canvasTexture = texture;
+      return sprite;
+    };
+
+    const updateRemotePlayers = (dt) => {
+      if (!networkRef?.current) return;
+      const players = networkRef.current.players || [];
+      const activeIds = new Set();
+      for (const remote of players) {
+        if (!remote?.id || remote.id === networkRef.current.playerId) continue;
+        activeIds.add(remote.id);
+        let avatar = remoteAvatars.get(remote.id);
+        const appearanceKey = JSON.stringify(remote.character || {});
+        if (avatar && (avatar.userData.appearanceKey !== appearanceKey || avatar.userData.playerName !== remote.name)) {
+          scene.remove(avatar);
+          avatar.traverse((child) => {
+            if (child.geometry) child.geometry.dispose();
+            if (child.material) {
+              const materials = Array.isArray(child.material) ? child.material : [child.material];
+              materials.forEach((item) => {
+                if (item.map) item.map.dispose();
+                item.dispose();
+              });
+            }
+          });
+          remoteAvatars.delete(remote.id);
+          avatar = null;
+        }
+        if (!avatar) {
+          avatar = makeCharacter(remote.character || {});
+          avatar.add(makeNameTag(remote.name));
+          avatar.userData.appearanceKey = appearanceKey;
+          avatar.userData.playerName = remote.name;
+          scene.add(avatar);
+          remoteAvatars.set(remote.id, avatar);
+        }
+        const targetX = Number.isFinite(remote.x) ? remote.x : 0;
+        const targetZ = Number.isFinite(remote.z) ? remote.z : 19;
+        avatar.position.lerp(new THREE.Vector3(targetX, 0, targetZ), 1 - Math.exp(-dt * 13));
+        if (Number.isFinite(remote.rotation)) avatar.rotation.y = remote.rotation;
+      }
+      for (const [id, avatar] of remoteAvatars) {
+        if (activeIds.has(id)) continue;
+        scene.remove(avatar);
+        avatar.traverse((child) => {
+          if (child.isSprite && child.material?.map) child.material.map.dispose();
+        });
+        remoteAvatars.delete(id);
+      }
+    };
 
     const animate = (now) => {
       animationId = requestAnimationFrame(animate);
@@ -481,50 +618,91 @@ export default function GameScene({ mode = 'game', character, night = false, gra
           camera.lookAt(0, 1.1, 0);
         }
       } else {
-        const forward = new THREE.Vector3(Math.sin(yaw), 0, -Math.cos(yaw));
-        const right = new THREE.Vector3(Math.cos(yaw), 0, Math.sin(yaw));
-        const move = new THREE.Vector3();
-        if (keys.KeyW || keys.ArrowUp) move.add(forward);
-        if (keys.KeyS || keys.ArrowDown) move.sub(forward);
-        if (keys.KeyD || keys.ArrowRight) move.add(right);
-        if (keys.KeyA || keys.ArrowLeft) move.sub(right);
-        const moving = move.lengthSq() > 0.001;
-        if (moving) {
-          move.normalize();
-          const speed = keys.ShiftLeft || keys.ShiftRight ? 10.5 : 6.1;
-          const nx = player.position.x + move.x * speed * dt;
-          const nz = player.position.z + move.z * speed * dt;
+        const ahead = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+        const strafe = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+        const running = keys.ShiftLeft || keys.ShiftRight;
+        let moving = false;
+        if (car) {
+          carSpeed += ahead * (ahead * carSpeed < 0 ? 28 : 12) * dt;
+          carSpeed *= Math.exp(-dt * (keys.Space ? 3.5 : ahead ? 0.35 : 1.1));
+          carSpeed = clamp(carSpeed, -8, 26);
+          car.rotation.y -= strafe * clamp(carSpeed / 8, -1, 1) * (keys.Space ? 2.4 : 1.7) * dt;
+          const nx = car.position.x - Math.sin(car.rotation.y) * carSpeed * dt;
+          const nz = car.position.z - Math.cos(car.rotation.y) * carSpeed * dt;
+          const hit = [1.8, -1.8].some((o) => blocked(nx - Math.sin(car.rotation.y) * o, nz - Math.cos(car.rotation.y) * o));
+          if (hit || nx < -204 || nx > 168 || Math.abs(nz) > 204) {
+            if (Math.abs(carSpeed) > 4) beep(70, 0.25, 0.2, 'square');
+            carSpeed *= -0.25;
+          } else car.position.set(nx, 0, nz);
+          player.position.copy(car.position);
+          player.rotation.y = car.rotation.y;
+          if (engine) engine.osc.frequency.value = 55 + Math.abs(carSpeed) * 6;
+          if (performance.now() - lastLook > 1200) yaw += Math.atan2(Math.sin(car.rotation.y - yaw), Math.cos(car.rotation.y - yaw)) * (1 - Math.exp(-dt * 3));
+        } else {
+          // Camera looks along (-sin yaw, -cos yaw), so movement uses the same basis.
+          const wish = new THREE.Vector3(-Math.sin(yaw) * ahead + Math.cos(yaw) * strafe, 0, -Math.cos(yaw) * ahead - Math.sin(yaw) * strafe);
+          if (wish.lengthSq()) wish.normalize().multiplyScalar(running ? 10.5 : 5.2);
+          velocity.lerp(wish, 1 - Math.exp(-dt * 12));
+          const nx = player.position.x + velocity.x * dt;
+          const nz = player.position.z + velocity.z * dt;
           if (!blocked(nx, player.position.z)) player.position.x = nx;
           if (!blocked(player.position.x, nz)) player.position.z = nz;
-          player.rotation.y = Math.atan2(move.x, -move.z);
+          moving = velocity.length() > 0.4;
+          if (wish.lengthSq()) {
+            const turn = Math.atan2(-wish.x, -wish.z) - player.rotation.y;
+            player.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 14));
+          }
+          if (keys.Space && onGround) {
+            verticalVelocity = 7;
+            onGround = false;
+          }
+          verticalVelocity -= 20 * dt;
+          player.position.y += verticalVelocity * dt;
+          if (player.position.y <= 0) {
+            player.position.y = 0;
+            verticalVelocity = 0;
+            onGround = true;
+          }
+          player.position.x = clamp(player.position.x, -204, 168);
+          player.position.z = clamp(player.position.z, -204, 204);
+          if (moving && onGround) {
+            const before = Math.floor(stride / Math.PI);
+            stride += velocity.length() * dt * 1.5;
+            if (Math.floor(stride / Math.PI) !== before) beep(running ? 95 : 80, 0.07, 0.07);
+          }
         }
-        if (keys.Space && onGround) {
-          verticalVelocity = 7.6;
-          onGround = false;
-        }
-        verticalVelocity -= 20 * dt;
-        player.position.y += verticalVelocity * dt;
-        if (player.position.y <= 0) {
-          player.position.y = 0;
-          verticalVelocity = 0;
-          onGround = true;
-        }
-        player.position.x = clamp(player.position.x, -204, 168);
-        player.position.z = clamp(player.position.z, -204, 204);
         const anim = player.userData.animation;
         if (anim) {
-          const swing = moving ? Math.sin(elapsed * (keys.ShiftLeft || keys.ShiftRight ? 13 : 9)) * 0.58 : 0;
+          const swing = moving ? Math.sin(stride) * (running ? 0.85 : 0.55) : 0;
           anim.legPivots[0].rotation.x = swing;
           anim.legPivots[1].rotation.x = -swing;
           anim.armPivots[0].rotation.x = -swing * 0.72;
           anim.armPivots[1].rotation.x = swing * 0.72;
-          anim.torso.position.y = 1.36 + (moving && onGround ? Math.abs(Math.sin(elapsed * 9)) * 0.035 : 0);
+          anim.torso.position.y = 1.36 + (moving && onGround ? Math.abs(Math.sin(stride)) * 0.05 : 0);
         }
-        const distance = keys.ShiftLeft || keys.ShiftRight ? 9.2 : 8.1;
-        const camOffset = new THREE.Vector3(Math.sin(yaw) * distance, 3.1 + pitch * 3.3, Math.cos(yaw) * distance);
+        const distance = (car ? 10 + Math.abs(carSpeed) * 0.12 : running ? 8.4 : 7.2) * zoom;
+        let reach = 1;
+        while (reach > 0.25 && blocked(player.position.x + Math.sin(yaw) * distance * reach, player.position.z + Math.cos(yaw) * distance * reach)) reach -= 0.05;
+        const camOffset = new THREE.Vector3(Math.sin(yaw) * distance * reach, 1.8 + pitch * 7, Math.cos(yaw) * distance * reach);
         const targetCam = new THREE.Vector3(player.position.x, player.position.y + 1.35, player.position.z).add(camOffset);
         camera.position.lerp(targetCam, 1 - Math.exp(-dt * (pointerLocked ? 9 : 5.5)));
         camera.lookAt(player.position.x, player.position.y + 1.45, player.position.z);
+
+        life?.(dt, player);
+        window.citylifePosition = player.position;
+        window.citylifeHeading = player.rotation.y;
+        beacon.visible = Boolean(window.citylifeTarget);
+        if (beacon.visible) beacon.position.set(window.citylifeTarget[0], 15, window.citylifeTarget[1]);
+        updateRemotePlayers(dt);
+        if (networkRef?.current?.socket?.readyState === WebSocket.OPEN && now - lastNetworkSend >= 100) {
+          lastNetworkSend = now;
+          networkRef.current.socket.send(JSON.stringify({
+            type: 'move',
+            x: player.position.x,
+            z: player.position.z,
+            rotation: player.rotation.y,
+          }));
+        }
       }
 
       renderer.render(scene, camera);
@@ -535,6 +713,9 @@ export default function GameScene({ mode = 'game', character, night = false, gra
       cancelAnimationFrame(animationId);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      renderer.domElement.removeEventListener('wheel', onWheel);
+      audio?.close();
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('resize', onResize);
       document.removeEventListener('pointerlockchange', onPointerLockChange);
@@ -548,9 +729,10 @@ export default function GameScene({ mode = 'game', character, night = false, gra
         }
       });
       renderer.dispose();
+      remoteAvatars.clear();
       renderer.domElement.remove();
     };
-  }, [mode, character, night, graphics, spawn, onNotice]);
+  }, [mode, character, night, graphics, spawn, onNotice, networkRef]);
 
   return <div className={`three-mount three-${mode}`} ref={mountRef} aria-label="CITYLIFE RP 3D sahnesi" />;
 }

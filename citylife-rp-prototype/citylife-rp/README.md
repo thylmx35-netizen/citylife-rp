@@ -1,63 +1,94 @@
-# CITYLIFE RP — 3D Web Prototype
+# CITYLIFE RP — 3D Web Prototype + Multiplayer Room Server
 
-Bu paket, Vercel'de yayınlanabilen Vite + React + Three.js tabanlı ilk oynanabilir CITYLIFE RP prototipidir.
+Bu proje Vercel'de çalışan Vite + React + Three.js istemcisi ve Render üzerinde çalışacak WebSocket oda sunucusundan oluşur.
 
-## İçindekiler
+## Özellikler
 
-- Türkçe giriş ekranı ve oyuncu adı
-- Karakter görünümü için temel renk seçenekleri ve 3D önizleme
+- Türkçe giriş ve oyuncu adı
+- Karakter görünümü seçimi ve 3D önizleme
 - Başlangıç noktası seçimi
-- Prosedürel oluşturulan 3D şehir sahnesi
-- Üçüncü şahıs kamera ve karakter hareketi
-- WASD, Shift, Space, mouse kamera kontrolleri
-- Binalarla temel çarpışma
-- Gündüz/gece görünüm seçimi
-- Düşük / Orta / Yüksek / Ultra grafik seçenekleri
-- Şehir HUD'u ve mini harita taslağı
+- Prosedürel 3D şehir sahnesi
+- Üçüncü şahıs kamera, WASD, koşma ve zıplama
+- Gündüz/gece ve grafik ayarları
+- Render WebSocket sunucusunda oda oluşturma (yönetici anahtarıyla)
+- Oda koduyla katılma
+- Aynı odadaki oyuncuların karakterlerinin ve konumlarının senkronizasyonu
+- Oyuncu ayrılma ve oda sahibi devri
+
+## Mimari
+
+- **Vercel:** Oyunun React/Three.js web istemcisi.
+- **Render Web Service:** Sürekli çalışan Node.js + WebSocket oda sunucusu.
+- **Oda kayıtları:** Şimdilik sunucu belleğinde tutulur. Render servisi yeniden başlatılırsa açık odalar ve kodlar silinir.
+
+Bu sürümde hesap sistemi, kalıcı oyuncu kaydı, veri tabanı, araç fiziği, meslekler, ekonomi ve envanter henüz yoktur. Multiplayer şu an oda içi temel oyuncu/konum senkronizasyonudur.
+
+## Render'a multiplayer sunucusunu dağıtma
+
+1. Render Dashboard'da **New + → Web Service** seç.
+2. Git sağlayıcısını bağla ve `thylmx35-netizen/citylife-rp` deposunu seç.
+3. **Root Directory** değerini `citylife-rp-prototype/citylife-rp` yap.
+4. Runtime: **Node**.
+5. Build Command: `npm install`.
+6. Start Command: `npm run start:server`.
+7. Environment Variables ekle:
+   - `ADMIN_KEY`: Kendin belirlediğin uzun, tahmin edilmesi zor yönetici anahtarı. Bunu kimseyle paylaşma ve istemci kodlarına yazma.
+   - `MAX_PLAYERS`: `16`
+   - `ALLOWED_ORIGINS`: `https://citylife-rp.vercel.app` (Vercel projendeki gerçek alan adını kullan; Vercel preview alan adlarını da kullanacaksan virgülle ekle).
+8. Deploy tamamlanınca Render'ın verdiği `https://...onrender.com` servis adresini kopyala.
+9. Vercel Dashboard → `citylife-rp` → Settings → Environment Variables bölümünde şunu ekle:
+   - Name: `VITE_GAME_SERVER_URL`
+   - Value: `wss://RENDER-SERVIS-ADRESIN.onrender.com/ws`
+   `RENDER-SERVIS-ADRESIN` kısmını Render'ın verdiği gerçek servis adıyla değiştir.
+10. Vercel'de yeni deployment başlat. Ortam değişkeni build sırasında frontend'e gömüldüğü için yeni deployment gerekir.
+
+Sunucu sağlık kontrolü: `https://RENDER-SERVIS-ADRESIN.onrender.com/health`
 
 ## Yerelde çalıştırma
 
-Node.js 20 veya güncel LTS sürümünü kurduktan sonra:
+Node.js 20 veya üzeri gerekir.
+
+Terminal 1 — multiplayer sunucusu:
 
 ```bash
 npm install
+ADMIN_KEY=yerel-test-anahtari npm run start:server
+```
+
+Windows PowerShell'de:
+
+```powershell
+$env:ADMIN_KEY="yerel-test-anahtari"
+npm run start:server
+```
+
+Terminal 2 — web istemcisi:
+
+```bash
 npm run dev
 ```
 
-Vite'ın verdiği yerel adresi tarayıcıda aç.
+Yerel istemci `ws://localhost:10000/ws` adresine bağlanır.
 
-Üretim derlemesi:
+## Güvenlik ve çalışma notları
 
-```bash
-npm run build
-```
+- `ADMIN_KEY` sadece Render Environment Variables içinde saklanmalı. GitHub'a, Vercel frontend değişkenlerine veya sohbete yazılmamalı.
+- Oda oluşturma isteği sunucuda yönetici anahtarıyla doğrulanır.
+- Oda kodları rastgele üretilir; oyuncu hareketleri sunucuda temel sınır kontrollerinden geçer.
+- Şu an odalar RAM üzerinde tutulur; sunucu yeniden başlarsa odalar kapanır. Kalıcı dünya/karakter kaydı için daha sonra veritabanı eklenmeli.
+- Render ücretsiz web servisleri uzun süre boşta kalınca uykuya geçebilir. İlk bağlantıda yeniden başlaması zaman alabilir ve deploy/yeniden başlatma sırasında WebSocket oyuncuları tekrar bağlanmalıdır.
 
-## Vercel'e yükleme
+## Vercel ayarları
 
-1. ZIP'i bilgisayarında çıkar.
-2. GitHub'daki `citylife-rp` deposuna gir.
-3. `Add file` → `Upload files` seçeneğini aç.
-4. ZIP içindeki dosyaları (ZIP dosyasının kendisini değil) depo köküne yükle. `src` klasörünü klasör olarak koru.
-5. Commit changes yap.
-6. Vercel, GitHub deposundaki yeni commit'i algılayıp otomatik deploy eder.
-
-Vercel ayarları:
 - Framework Preset: Vite
+- Root Directory: `citylife-rp-prototype/citylife-rp`
 - Build Command: `npm run build`
 - Output Directory: `dist`
-
-## Önemli: Multiplayer durumu
-
-Bu sürüm oynanabilir bir 3D istemci prototipidir. Henüz gerçek hesap, oda oluşturma, oda kodu, arkadaşların aynı dünyada görünmesi, sohbet, kalıcı kayıt, ekonomi, araç sürüşü veya meslek sistemleri bağlı değildir. Giriş ekranındaki oda kodu alanı bu durumu açıkça belirtir; gerçek multiplayer varmış gibi davranmaz.
-
-Gerçek multiplayer için sonraki aşamada kimlik doğrulama ve kalıcı veritabanı (ör. Supabase) ile ayrı bir sürekli çalışan authoritative oyun sunucusu (ör. Colyseus) yapılandırılmalıdır. Yönetici yetkisi ve oda kodu sunucu tarafında doğrulanmalıdır. Gizli anahtarları `VITE_` değişkenleriyle frontend'e koyma.
 
 ## Kontroller
 
 - `W A S D`: hareket
 - `Shift`: koş
 - `Space`: zıpla
-- Mouse: kamerayı döndür (oyun sahnesine tıklayınca fare kilidi alınır)
-- `E`: etkileşim bildirimi (etkileşim sistemi henüz eklenmedi)
-- `F`: araç sistemi bildirimi (araç sistemi henüz eklenmedi)
+- Mouse: kamerayı döndür (oyun alanına tıklayınca fare kilidi alınır)
 - `Esc`: oyun menüsü / fare kilidini bırakma
