@@ -1,11 +1,64 @@
 import React, { useEffect, useRef } from 'react';
 import { createCityLife } from './life.js';
+import { attachCharacterModel, attachVehicleModel, updateCharacterModel, addCityAsset, loadCityManifest, disposeAssetTree } from './assets/modelLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as THREE from 'three';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 function material(color, roughness = 0.78, metalness = 0.05, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+}
+
+function createCityEnvironment() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  const sky = ctx.createLinearGradient(0, 0, 0, 512);
+  sky.addColorStop(0, '#6f8da9');
+  sky.addColorStop(0.46, '#c3c8bf');
+  sky.addColorStop(0.56, '#8c9a91');
+  sky.addColorStop(1, '#202b30');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 1024, 512);
+  const sun = ctx.createRadialGradient(735, 178, 8, 735, 178, 150);
+  sun.addColorStop(0, 'rgba(255,232,190,.9)');
+  sun.addColorStop(0.18, 'rgba(255,220,174,.3)');
+  sun.addColorStop(1, 'rgba(255,220,174,0)');
+  ctx.fillStyle = sun;
+  ctx.fillRect(560, 0, 350, 360);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.mapping = THREE.EquirectangularReflectionMapping;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createAsphaltBump() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 256, 256);
+  let seed = 1931;
+  const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  for (let i = 0; i < 4400; i++) {
+    const v = Math.floor(92 + random() * 72);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    const size = random() > 0.96 ? 2 : 1;
+    ctx.fillRect(random() * 256, random() * 256, size, size);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(8, 8);
+  texture.anisotropy = 4;
+  return texture;
 }
 
 function addBox(parent, x, y, z, width, height, depth, mat, cast = true, receive = true) {
@@ -19,6 +72,9 @@ function addBox(parent, x, y, z, width, height, depth, mat, cast = true, receive
 
 function makeCharacter(options = {}) {
   const root = new THREE.Group();
+  const fallback = new THREE.Group();
+  root.userData.fallback = fallback;
+  root.add(fallback);
   const skinMat = material(options.skin || '#c88f6b', 0.86, 0.02);
   const hairMat = material(options.hair || '#292329', 0.92, 0.01);
   const shirtMat = material(options.outfit || '#315b87', 0.72, 0.03);
@@ -26,50 +82,49 @@ function makeCharacter(options = {}) {
   const shoeMat = material('#151a22', 0.72, 0.08);
   const genderScale = options.gender === 'Kadın' ? 0.94 : 1;
 
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.34 * genderScale, 0.58, 5, 10), shirtMat);
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.34 * genderScale, 0.58, 7, 12), shirtMat);
   torso.position.y = 1.36;
   torso.castShadow = true;
-  root.add(torso);
+  fallback.add(torso);
 
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.12, 0.18, 12), skinMat);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.12, 0.18, 16), skinMat);
   neck.position.y = 1.83;
-  root.add(neck);
+  fallback.add(neck);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.245, 20, 16), skinMat);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.245, 28, 20), skinMat);
   head.scale.set(0.9, 1.13, 0.92);
   head.position.y = 2.08;
   head.castShadow = true;
-  root.add(head);
+  fallback.add(head);
 
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.25, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.57), hairMat);
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.25, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.57), hairMat);
   hair.scale.set(0.95, 0.88, 0.98);
   hair.position.set(0, 2.16, -0.018);
   hair.castShadow = true;
-  root.add(hair);
+  fallback.add(hair);
 
-  // A small fringe and ears give the low-poly avatar a readable silhouette.
   const fringe = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.075, 0.09), hairMat);
   fringe.position.set(0, 2.15, -0.205);
-  root.add(fringe);
+  fallback.add(fringe);
   for (const side of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), skinMat);
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), skinMat);
     ear.scale.set(0.55, 1, 0.6);
     ear.position.set(side * 0.22, 2.05, 0);
-    root.add(ear);
+    fallback.add(ear);
   }
 
   const armPivots = [];
   for (const side of [-1, 1]) {
     const pivot = new THREE.Group();
     pivot.position.set(side * 0.39, 1.65, 0);
-    const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.39, 4, 8), shirtMat);
+    const upperArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.39, 5, 10), shirtMat);
     upperArm.position.y = -0.23;
     upperArm.castShadow = true;
     pivot.add(upperArm);
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), skinMat);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), skinMat);
     hand.position.y = -0.51;
     pivot.add(hand);
-    root.add(pivot);
+    fallback.add(pivot);
     armPivots.push(pivot);
   }
 
@@ -77,7 +132,7 @@ function makeCharacter(options = {}) {
   for (const side of [-1, 1]) {
     const pivot = new THREE.Group();
     pivot.position.set(side * 0.17, 0.91, 0);
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.135, 0.49, 4, 8), pantsMat);
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.135, 0.49, 5, 10), pantsMat);
     leg.position.y = -0.28;
     leg.castShadow = true;
     pivot.add(leg);
@@ -85,7 +140,7 @@ function makeCharacter(options = {}) {
     shoe.position.set(0, -0.61, -0.07);
     shoe.castShadow = true;
     pivot.add(shoe);
-    root.add(pivot);
+    fallback.add(pivot);
     legPivots.push(pivot);
   }
 
@@ -96,6 +151,8 @@ function makeCharacter(options = {}) {
       child.receiveShadow = true;
     }
   });
+  // When a licensed local GLB is installed it replaces the procedural fallback.
+  attachCharacterModel(root, options.gender, options).catch(() => {});
   return root;
 }
 
@@ -114,46 +171,72 @@ function makeTree(parent, x, z, scale = 1, shared = {}) {
 
 function makeStreetLight(parent, x, z, night, shared = {}) {
   const poleMat = shared.pole || material('#303944', 0.45, 0.68);
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 5.2, 8), poleMat);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 5.2, 10), poleMat);
   pole.position.set(x, 2.6, z);
   pole.castShadow = true;
   parent.add(pole);
   const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.075, 0.075), poleMat);
   arm.position.set(x + 0.37, 5.08, z);
   parent.add(arm);
-  const bulbMat = new THREE.MeshStandardMaterial({ color: '#fff3d2', emissive: night ? '#ffd18a' : '#7d8c9c', emissiveIntensity: night ? 3.2 : 0.15 });
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), bulbMat);
+  const bulbMat = new THREE.MeshStandardMaterial({ color: '#fff3d2', emissive: '#ffd18a', emissiveIntensity: night ? 3.2 : 0.08, roughness: 0.35 });
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), bulbMat);
   bulb.position.set(x + 0.76, 4.98, z);
   parent.add(bulb);
-  if (night) {
-    const light = new THREE.PointLight('#ffcf91', 1.4, 17, 1.8);
+  if (shared.dynamicLights) {
+    const light = new THREE.PointLight('#ffcf91', night ? 1.25 : 0, 18, 1.75);
     light.position.set(x + 0.72, 4.7, z);
     parent.add(light);
+    (parent.userData.streetLightFixtures ||= []).push({ light, bulbMat });
   }
 }
 
 function makeCar(parent, x, z, color = '#263f56', rotation = 0, shared = {}) {
   const car = new THREE.Group();
-  const bodyMat = material(color, 0.28, 0.58);
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: '#263a4d', roughness: 0.14, metalness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.12 });
-  addBox(car, 0, 0.58, 0, 2.05, 0.55, 4.1, bodyMat);
-  addBox(car, 0, 1.02, -0.28, 1.62, 0.72, 1.92, glassMat);
+  const fallback = new THREE.Group();
+  car.userData.fallback = fallback;
+  car.add(fallback);
+  const bodyMat = material(color, 0.24, 0.68, { envMapIntensity: 1.05 });
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: '#263a4d', roughness: 0.12, metalness: 0.28, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 1.25 });
+  const trimMat = material('#161c23', 0.42, 0.4);
+  addBox(fallback, 0, 0.58, 0, 2.05, 0.55, 4.1, bodyMat);
+  addBox(fallback, 0, 1.02, -0.28, 1.62, 0.72, 1.92, glassMat);
+  addBox(fallback, 0, 0.89, 1.6, 1.82, 0.14, 0.72, bodyMat);
+  addBox(fallback, 0, 0.89, -1.7, 1.88, 0.14, 0.7, bodyMat);
+  addBox(fallback, 0, 0.34, 2.03, 1.9, 0.16, 0.12, trimMat, false, false);
+  addBox(fallback, 0, 0.34, -2.03, 1.9, 0.16, 0.12, trimMat, false, false);
+  for (const sx of [-1, 1]) {
+    addBox(fallback, sx * 1.02, 0.83, -0.55, 0.08, 0.08, 0.3, trimMat, false, false);
+    addBox(fallback, sx * 1.02, 0.83, 0.82, 0.08, 0.08, 0.3, trimMat, false, false);
+  }
   const wheelMat = shared.wheel || material('#11151b', 0.88, 0.15);
+  const wheels = [];
   for (const sx of [-0.91, 0.91]) {
     for (const sz of [-1.35, 1.35]) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.2, 14), wheelMat);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(sx, 0.37, sz);
-      car.add(wheel);
+      const wheelGroup = new THREE.Group();
+      wheelGroup.position.set(sx, 0.37, sz);
+      const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.2, 20), wheelMat);
+      tire.rotation.z = Math.PI / 2;
+      tire.castShadow = true;
+      wheelGroup.add(tire);
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.207, 16), material('#89939b', 0.32, 0.82));
+      rim.rotation.z = Math.PI / 2;
+      wheelGroup.add(rim);
+      fallback.add(wheelGroup);
+      wheels.push(wheelGroup);
     }
   }
-  const headMat = new THREE.MeshStandardMaterial({ color: '#fff4d8', emissive: '#ffdfaa', emissiveIntensity: 0.4 });
-  addBox(car, -0.68, 0.61, -2.06, 0.38, 0.18, 0.05, headMat, false, false);
-  addBox(car, 0.68, 0.61, -2.06, 0.38, 0.18, 0.05, headMat, false, false);
+  const headMat = new THREE.MeshStandardMaterial({ color: '#fff4d8', emissive: '#ffdfaa', emissiveIntensity: 0.7, roughness: 0.22 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: '#8b1720', emissive: '#ff1727', emissiveIntensity: 0.45, roughness: 0.28 });
+  addBox(fallback, -0.68, 0.61, -2.06, 0.38, 0.18, 0.05, headMat, false, false);
+  addBox(fallback, 0.68, 0.61, -2.06, 0.38, 0.18, 0.05, headMat, false, false);
+  addBox(fallback, -0.68, 0.61, 2.06, 0.38, 0.18, 0.05, tailMat, false, false);
+  addBox(fallback, 0.68, 0.61, 2.06, 0.38, 0.18, 0.05, tailMat, false, false);
+  car.userData.wheels = wheels;
   car.position.set(x, 0, z);
   car.rotation.y = rotation;
   parent.add(car);
   (parent.userData.cars ||= []).push(car);
+  if (!shared.isTraffic) attachVehicleModel(car, shared.vehicleModel || 'sedan').catch(() => {});
 }
 
 function createCity(scene, night, graphics) {
@@ -168,7 +251,11 @@ function createCity(scene, night, graphics) {
   const leafMat = material('#385b48', 0.95);
   const poleMat = material('#303944', 0.45, 0.68);
   const wheelMat = material('#11151b', 0.88, 0.15);
-  const shared = { trunk: trunkMat, leaf: leafMat, pole: poleMat, wheel: wheelMat };
+  const shared = { trunk: trunkMat, leaf: leafMat, pole: poleMat, wheel: wheelMat, dynamicLights: graphics !== 'Low' };
+  const asphaltBump = createAsphaltBump();
+  asphaltMat.bumpMap = asphaltBump;
+  asphaltMat.bumpScale = 0.018;
+  (scene.userData.ownedTextures ||= []).push(asphaltBump);
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(520, 520), groundMat);
   ground.rotation.x = -Math.PI / 2;
@@ -320,10 +407,10 @@ function createCity(scene, night, graphics) {
   }
 
   // Distinctive static traffic dressing so streets do not feel empty.
-  makeCar(scene, -22, -23, '#7d3338', Math.PI / 2, shared);
-  makeCar(scene, 28, 36, '#334f65', -Math.PI / 2, shared);
-  makeCar(scene, -93, 12, '#b5a36f', 0, shared);
-  makeCar(scene, 105, -72, '#39483f', Math.PI, shared);
+  makeCar(scene, -22, -23, '#7d3338', Math.PI / 2, { ...shared, vehicleModel: 'coupe' });
+  makeCar(scene, 28, 36, '#334f65', -Math.PI / 2, { ...shared, vehicleModel: 'suv' });
+  makeCar(scene, -93, 12, '#b5a36f', 0, { ...shared, vehicleModel: 'sedan' });
+  makeCar(scene, 105, -72, '#39483f', Math.PI, { ...shared, vehicleModel: 'sedan' });
 
   // A low skyline silhouette beyond the main district.
   for (let i = 0; i < 18; i++) {
@@ -354,8 +441,18 @@ function createPreview(scene) {
   }
 }
 
-export default function GameScene({ mode = 'game', character, night = false, graphics = 'High', onNotice, spawn = 'Merkez Meydanı', networkRef = null }) {
+export default function GameScene({ mode = 'game', character, night = false, graphics = 'High', onNotice, spawn = 'Merkez Meydanı', networkRef = null, paused = false, muted = true, worldSettings = null }) {
   const mountRef = useRef(null);
+  const pausedRef = useRef(paused);
+  const mutedRef = useRef(muted);
+  const worldSettingsRef = useRef(worldSettings || { time: 'auto', weather: 'clear' });
+
+  useEffect(() => {
+    pausedRef.current = paused;
+    if (paused && document.pointerLockElement) document.exitPointerLock?.();
+  }, [paused]);
+  useEffect(() => { mutedRef.current = muted; }, [muted]);
+  useEffect(() => { worldSettingsRef.current = worldSettings || { time: 'auto', weather: 'clear' }; }, [worldSettings]);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -382,8 +479,33 @@ export default function GameScene({ mode = 'game', character, night = false, gra
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = night ? 0.9 : 1.12;
     renderer.shadowMap.enabled = graphics !== 'Low';
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = graphics === 'Ultra' ? THREE.VSMShadowMap : THREE.PCFSoftShadowMap;
+    renderer.info.autoReset = true;
     mount.appendChild(renderer.domElement);
+
+    const environmentMap = createCityEnvironment();
+    scene.userData.ownedTextures = [environmentMap];
+    scene.environment = environmentMap;
+    scene.environmentIntensity = graphics === 'Ultra' ? 0.48 : graphics === 'High' ? 0.34 : 0.18;
+
+    let composer = null;
+    if (graphics === 'High' || graphics === 'Ultra') {
+      try {
+        composer = new EffectComposer(renderer);
+        composer.addPass(new RenderPass(scene, camera));
+        const bloom = new UnrealBloomPass(
+          new THREE.Vector2(width, height),
+          graphics === 'Ultra' ? 0.42 : 0.22,
+          graphics === 'Ultra' ? 0.38 : 0.22,
+          0.88,
+        );
+        composer.addPass(bloom);
+        composer.addPass(new OutputPass());
+      } catch (error) {
+        console.warn('[CITYLIFE graphics] Post-processing unavailable; using direct renderer.', error);
+        composer = null;
+      }
+    }
 
     const hemi = new THREE.HemisphereLight(night ? '#8a9fc2' : '#e2f0ff', night ? '#1a2130' : '#51584e', night ? 0.62 : 1.18);
     scene.add(hemi);
@@ -391,19 +513,45 @@ export default function GameScene({ mode = 'game', character, night = false, gra
     sun.position.set(-90, 150, 70);
     sun.castShadow = graphics !== 'Low';
     sun.shadow.mapSize.set(graphics === 'Ultra' ? 2048 : 1024, graphics === 'Ultra' ? 2048 : 1024);
-    sun.shadow.camera.left = -220;
-    sun.shadow.camera.right = 220;
-    sun.shadow.camera.top = 220;
-    sun.shadow.camera.bottom = -220;
+    sun.shadow.camera.left = -145;
+    sun.shadow.camera.right = 145;
+    sun.shadow.camera.top = 145;
+    sun.shadow.camera.bottom = -145;
+    sun.shadow.radius = graphics === 'Ultra' ? 3 : 2;
     sun.shadow.camera.near = 1;
     sun.shadow.camera.far = 430;
     sun.shadow.bias = -0.00018;
+    sun.shadow.camera.updateProjectionMatrix();
     scene.add(sun);
 
     let colliders = [];
     let player = null;
-    if (!isPreview) colliders = createCity(scene, night, graphics);
-    else createPreview(scene);
+    let sceneAlive = true;
+    if (!isPreview) {
+      colliders = createCity(scene, night, graphics);
+      // Optional licensed GLB city models replace selected placeholder landmarks.
+      // The procedural city remains as a safe fallback when no model pack is installed.
+      // A local manifest can assemble a much larger city from modular GLB pack pieces.
+      // If no manifest is present, retain a small set of optional landmark slots.
+      loadCityManifest(scene, colliders, () => sceneAlive).then((loaded) => {
+        if (loaded > 0 || !sceneAlive) return;
+        const cityModelSlots = [
+          { url: '/assets/city/downtown-building.glb', position: [-190, 0, -170], scale: 1.0, name: 'Downtown landmark' },
+          { url: '/assets/city/residential-building.glb', position: [-190, 0, 150], scale: 1.0, name: 'Residential landmark' },
+          { url: '/assets/city/city-landmark.glb', position: [154, 0, -170], scale: 1.0, name: 'City landmark' },
+          { url: '/assets/city/street-props.glb', position: [154, 0, 154], scale: 1.0, name: 'Street props' },
+          { url: '/assets/city/waterfront-building.glb', position: [166, 0, 75], scale: 1.0, name: 'Waterfront building' },
+          { url: '/assets/city/park-props.glb', position: [-168, 0, -8], scale: 1.0, name: 'Park props' },
+        ];
+        cityModelSlots.forEach((slot) => {
+          addCityAsset(scene, slot, () => sceneAlive).then((asset) => {
+            if (!asset || !sceneAlive || !/building|landmark/i.test(slot.name)) return;
+            const bounds = new THREE.Box3().setFromObject(asset);
+            if (!bounds.isEmpty()) colliders.push({ minX: bounds.min.x - 0.6, maxX: bounds.max.x + 0.6, minZ: bounds.min.z - 0.6, maxZ: bounds.max.z + 0.6 });
+          }).catch((error) => console.warn('[CITYLIFE city asset]', slot.name, error));
+        });
+      }).catch((error) => console.warn('[CITYLIFE city manifest]', error));
+    } else createPreview(scene);
 
     player = makeCharacter(character || {});
     if (isBackdrop) {
@@ -418,7 +566,7 @@ export default function GameScene({ mode = 'game', character, night = false, gra
     }
     scene.add(player);
 
-    const life = mode === 'game' ? createCityLife({ scene, hemi, sun, night, graphics, makeCharacter, makeCar }) : null;
+    const life = mode === 'game' ? createCityLife({ scene, hemi, sun, night, graphics, makeCharacter, makeCar, getWorldSettings: () => worldSettingsRef.current }) : null;
     const beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 30, 20, 1, true), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }));
     beacon.visible = false;
     scene.add(beacon);
@@ -445,7 +593,7 @@ export default function GameScene({ mode = 'game', character, night = false, gra
     let audio = null;
     let engine = null;
     const beep = (freq, length, volume, type = 'triangle') => {
-      if (!audio) return;
+      if (!audio || mutedRef.current) return;
       const osc = audio.createOscillator();
       const gain = audio.createGain();
       osc.type = type;
@@ -485,7 +633,7 @@ export default function GameScene({ mode = 'game', character, night = false, gra
       }
     };
     const onKeyDown = (event) => {
-      if (event.target.closest?.('input, textarea')) return;
+      if (event.target.closest?.('input, textarea') || pausedRef.current) return;
       keys[event.code] = true;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
       if (mode !== 'game' || event.repeat) return;
@@ -499,7 +647,7 @@ export default function GameScene({ mode = 'game', character, night = false, gra
     const onMouseMove = (event) => {
       if (mode !== 'game') return;
       if (document.pointerLockElement === renderer.domElement) {
-        yaw -= event.movementX * 0.0022;
+        yaw += event.movementX * 0.0022;
         lastLook = performance.now();
         pitch = clamp(pitch + event.movementY * 0.0017, -0.08, 0.58);
       }
@@ -516,6 +664,7 @@ export default function GameScene({ mode = 'game', character, night = false, gra
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      composer?.setSize(w, h);
     };
 
     if (mode === 'game') {
@@ -568,16 +717,8 @@ export default function GameScene({ mode = 'game', character, night = false, gra
         const appearanceKey = JSON.stringify(remote.character || {});
         if (avatar && (avatar.userData.appearanceKey !== appearanceKey || avatar.userData.playerName !== remote.name)) {
           scene.remove(avatar);
-          avatar.traverse((child) => {
-            if (child.geometry) child.geometry.dispose();
-            if (child.material) {
-              const materials = Array.isArray(child.material) ? child.material : [child.material];
-              materials.forEach((item) => {
-                if (item.map) item.map.dispose();
-                item.dispose();
-              });
-            }
-          });
+          avatar.traverse((child) => { if (child.isSprite && child.userData.canvasTexture) child.userData.canvasTexture.dispose(); });
+          disposeAssetTree(avatar);
           remoteAvatars.delete(remote.id);
           avatar = null;
         }
@@ -591,15 +732,29 @@ export default function GameScene({ mode = 'game', character, night = false, gra
         }
         const targetX = Number.isFinite(remote.x) ? remote.x : 0;
         const targetZ = Number.isFinite(remote.z) ? remote.z : 19;
-        avatar.position.lerp(new THREE.Vector3(targetX, 0, targetZ), 1 - Math.exp(-dt * 13));
+        const target = new THREE.Vector3(targetX, 0, targetZ);
+        const previous = avatar.userData.lastNetworkPosition;
+        const nowMs = performance.now();
+        if (!previous) {
+          avatar.userData.lastNetworkPosition = target.clone();
+          avatar.userData.lastNetworkAt = nowMs;
+          avatar.userData.networkSpeed = 0;
+        } else if (previous.distanceToSquared(target) > 0.0004) {
+          const sampleSeconds = Math.max(0.05, (nowMs - (avatar.userData.lastNetworkAt || nowMs)) / 1000);
+          avatar.userData.networkSpeed = previous.distanceTo(target) / sampleSeconds;
+          avatar.userData.lastNetworkPosition = target.clone();
+          avatar.userData.lastNetworkAt = nowMs;
+        }
+        avatar.position.lerp(target, 1 - Math.exp(-dt * 13));
+        const remoteSpeed = nowMs - (avatar.userData.lastNetworkAt || nowMs) > 450 ? 0 : (avatar.userData.networkSpeed || 0);
+        updateCharacterModel(avatar, dt, remoteSpeed > 7 ? 'run' : remoteSpeed > 0.35 ? 'walk' : 'idle');
         if (Number.isFinite(remote.rotation)) avatar.rotation.y = remote.rotation;
       }
       for (const [id, avatar] of remoteAvatars) {
         if (activeIds.has(id)) continue;
         scene.remove(avatar);
-        avatar.traverse((child) => {
-          if (child.isSprite && child.material?.map) child.material.map.dispose();
-        });
+        avatar.traverse((child) => { if (child.isSprite && child.userData.canvasTexture) child.userData.canvasTexture.dispose(); });
+        disposeAssetTree(avatar);
         remoteAvatars.delete(id);
       }
     };
@@ -609,6 +764,13 @@ export default function GameScene({ mode = 'game', character, night = false, gra
       const dt = Math.min(0.035, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       elapsed += dt;
+      if (pausedRef.current) {
+        Object.keys(keys).forEach((key) => { keys[key] = false; });
+        velocity.multiplyScalar(Math.exp(-dt * 14));
+        if (engine) engine.gain.gain.setTargetAtTime(0, audio.currentTime, 0.04);
+      } else if (engine) {
+        engine.gain.gain.setTargetAtTime(mutedRef.current ? 0 : 0.025, audio.currentTime, 0.04);
+      }
 
       if (isPreview || isBackdrop) {
         if (isPreview) player.rotation.y = Math.sin(elapsed * 0.32) * 0.24;
@@ -637,6 +799,8 @@ export default function GameScene({ mode = 'game', character, night = false, gra
           player.position.copy(car.position);
           player.rotation.y = car.rotation.y;
           if (engine) engine.osc.frequency.value = 55 + Math.abs(carSpeed) * 6;
+          car.userData.wheels?.forEach((wheel) => { wheel.rotation.x += carSpeed * dt * 0.8; });
+          car.userData.externalWheels?.forEach((wheel) => { wheel.rotation.x += carSpeed * dt * 0.8; });
           if (performance.now() - lastLook > 1200) yaw += Math.atan2(Math.sin(car.rotation.y - yaw), Math.cos(car.rotation.y - yaw)) * (1 - Math.exp(-dt * 3));
         } else {
           // Camera looks along (-sin yaw, -cos yaw), so movement uses the same basis.
@@ -672,7 +836,9 @@ export default function GameScene({ mode = 'game', character, night = false, gra
           }
         }
         const anim = player.userData.animation;
-        if (anim) {
+        const motionState = pausedRef.current || car ? 'idle' : !onGround ? 'jump' : moving ? (running ? 'run' : 'walk') : 'idle';
+        updateCharacterModel(player, dt, motionState);
+        if (anim && player.userData.fallback?.visible !== false) {
           const swing = moving ? Math.sin(stride) * (running ? 0.85 : 0.55) : 0;
           anim.legPivots[0].rotation.x = swing;
           anim.legPivots[1].rotation.x = -swing;
@@ -688,7 +854,7 @@ export default function GameScene({ mode = 'game', character, night = false, gra
         camera.position.lerp(targetCam, 1 - Math.exp(-dt * (pointerLocked ? 9 : 5.5)));
         camera.lookAt(player.position.x, player.position.y + 1.45, player.position.z);
 
-        life?.(dt, player);
+        if (!pausedRef.current) life?.(dt, player);
         window.citylifePosition = player.position;
         window.citylifeHeading = player.rotation.y;
         beacon.visible = Boolean(window.citylifeTarget);
@@ -705,11 +871,15 @@ export default function GameScene({ mode = 'game', character, night = false, gra
         }
       }
 
-      renderer.render(scene, camera);
+      if (composer) composer.render(dt);
+      else renderer.render(scene, camera);
     };
     animationId = requestAnimationFrame(animate);
 
     return () => {
+      sceneAlive = false;
+      player.userData.disposed = true;
+      player.userData.modelMixer?.stopAllAction();
       cancelAnimationFrame(animationId);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -721,13 +891,25 @@ export default function GameScene({ mode = 'game', character, night = false, gra
       document.removeEventListener('pointerlockchange', onPointerLockChange);
       renderer.domElement.removeEventListener('click', onCanvasClick);
       if (document.pointerLockElement === renderer.domElement) document.exitPointerLock?.();
+      const geometries = new Set();
+      const materials = new Set();
+      const textures = new Set(scene.userData.ownedTextures || []);
       scene.traverse((object) => {
-        if (object.geometry) object.geometry.dispose();
+        if (object.userData?.fallback) object.userData.disposed = true;
+        object.userData?.modelMixer?.stopAllAction();
+        if (object.geometry) geometries.add(object.geometry);
         if (object.material) {
           const mats = Array.isArray(object.material) ? object.material : [object.material];
-          mats.forEach((mat) => mat.dispose());
+          mats.forEach((mat) => {
+            materials.add(mat);
+            for (const value of Object.values(mat)) if (value?.isTexture) textures.add(value);
+          });
         }
       });
+      geometries.forEach((geometry) => geometry.dispose());
+      materials.forEach((mat) => mat.dispose());
+      textures.forEach((texture) => texture.dispose());
+      composer?.dispose();
       renderer.dispose();
       remoteAvatars.clear();
       renderer.domElement.remove();

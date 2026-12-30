@@ -1,0 +1,28 @@
+{
+  "items": [
+    {
+      "file": "/assets/city/downtown-block-a.glb",
+      "name": "Downtown Block A",
+      "position": [-92, 0, -92],
+      "rotation": 0,
+      "scale": 1,
+      "collider": true
+    },
+    {
+      "file": "/assets/city/residential-block-a.glb",
+      "name": "Residential Block A",
+      "position": [-92, 0, 92],
+      "rotation": 1.5708,
+      "scale": 1,
+      "collider": true
+    },
+    {
+      "file": "/assets/city/park-props-a.glb",
+      "name": "Central Park Props",
+      "position": [72, 0, -72],
+      "rotation": 0,
+      "scale": 1,
+      "collider": false
+    }
+  ]
+}

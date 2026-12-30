@@ -1,0 +1,1 @@
+Place `citizen-male.glb` and `citizen-female.glb` here. Models should be rigged humanoids, feet at ground level, local forward facing `-Z`. The loader normalizes model height to about 1.9 world units. Material names containing `skin`, `hair`, `shirt`/`top`/`jacket`, or `pants` can receive the character creator colors.

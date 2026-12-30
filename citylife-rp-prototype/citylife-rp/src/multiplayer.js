@@ -63,13 +63,15 @@ function openSocket({ action, name, code, adminKey, resume, onMessage }) {
       }
     });
 
-    socket.addEventListener('close', () => {
+    socket.addEventListener('close', (event) => {
       window.clearTimeout(timeout);
       if (!settled) {
         settled = true;
         reject(new Error('Sunucu bağlantısı kurulmadan kapandı. Render loglarını kontrol et.'));
+      } else if (event.code === 4003) {
+        onMessage?.({ type: 'kicked', reason: event.reason || 'Oda sahibi tarafından çıkarıldın.' });
       } else {
-        onMessage?.({ type: 'disconnected' });
+        onMessage?.({ type: 'disconnected', code: event.code, reason: event.reason || '' });
       }
     });
   });
@@ -99,22 +101,28 @@ export async function connectToRoom(options) {
       attempts = 0;
       resumed = message.resumed;
     }
+    if (message.type === 'kicked') {
+      closed = true;
+      return options.onMessage?.(message);
+    }
     if (message.type !== 'disconnected') return options.onMessage?.(message);
     if (!closed) retry();
   };
   const retry = () => {
+    if (closed) return;
     if (attempts >= MAX_RETRIES) return options.onMessage?.({ type: 'disconnected' });
     const delay = Math.min(15000, 1000 * 2 ** attempts);
     attempts += 1;
     options.onMessage?.({ type: 'reconnecting', attempt: attempts });
     window.setTimeout(async () => {
+      if (closed) return;
       try {
         const next = await openSocket({ ...options, ...session, action: 'joinRoom', onMessage });
         if (closed) return next.close();
         socket = next;
         if (profile && !resumed) socket.send(profile);
       } catch {
-        retry();
+        if (!closed) retry();
       }
     }, delay);
   };
@@ -125,6 +133,6 @@ export async function connectToRoom(options) {
       if (data.includes('"type":"profile"')) profile = data;
       socket.send(data);
     },
-    close() { closed = true; socket.close(); },
+    close() { closed = true; socket?.close(); },
   };
 }

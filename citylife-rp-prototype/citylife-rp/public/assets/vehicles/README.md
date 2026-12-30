@@ -1,0 +1,1 @@
+Place optional vehicle models here: `sedan.glb`, `suv.glb`, `coupe.glb`. The longest horizontal dimension is normalized to about 4.15 world units. Vehicle front should face local `-Z`. Wheel node names should include `wheel`, `tire`, or `tyre` for automatic wheel rotation.

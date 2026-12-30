@@ -244,3 +244,76 @@ h1 em, h2 em { font-style: normal; color: #79b5ff; }
 .chat { position: fixed; left: 16px; bottom: 280px; z-index: 26; width: 300px; color: #fff; font-size: 13px; text-shadow: 0 1px 2px #000; overflow-wrap: anywhere; }
 .chat p { margin: 3px 0; }
 .chat input { width: 100%; padding: 7px 9px; background: #101a2dcc; color: #fff; border: 1px solid #ffffff44; border-radius: 4px; }
+
+
+/* CITYLIFE RP - refreshed glass HUD and roleplay companion panels */
+.primary-button, .secondary-button, .gender-option, .spawn-option, .game-icon-button,
+.roleplay-open, .admin-toggle, .roleplay-panel button, .admin-panel button {
+  -webkit-tap-highlight-color: transparent;
+}
+.primary-button:active, .secondary-button:active, .game-icon-button:active { transform: translateY(1px) scale(.99); }
+.brand-mark { box-shadow: 0 0 28px rgba(54,129,226,.24), inset 0 0 14px rgba(91,165,255,.12); }
+.entry-card, .hud-brand, .player-card, .clock-card, .location-card, .minimap,
+.pause-panel, .admin-panel, .roleplay-panel { backdrop-filter: blur(18px) saturate(1.2); }
+.spawn-option, .gender-option, .icon-button, .game-icon-button { transition: transform .18s ease, border-color .18s ease, background .18s ease, box-shadow .18s ease; }
+.spawn-option:hover, .gender-option:hover { transform: translateY(-1px); border-color: rgba(121,181,255,.55); }
+.game-icon-button:hover { border-color: rgba(121,181,255,.6); color: #fff; box-shadow: 0 0 18px rgba(85,151,230,.18); }
+.toast { animation: toast-in .22s ease-out both; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+.admin-tools { position: fixed; z-index: 28; top: 112px; right: 24px; width: min(300px, calc(100vw - 32px)); color: #eaf2fb; font-size: 12px; }
+.admin-toggle, .roleplay-open { min-height: 34px; padding: 8px 12px; border: 1px solid rgba(177,205,238,.24); border-radius: 8px; color: #eaf2fb; background: rgba(8,15,23,.78); box-shadow: 0 8px 24px rgba(0,0,0,.18); cursor: pointer; }
+.admin-panel { margin-top: 8px; padding: 14px; border: 1px solid rgba(177,205,238,.2); border-radius: 12px; background: rgba(9,17,27,.94); box-shadow: 0 20px 55px rgba(0,0,0,.32); }
+.admin-panel-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; letter-spacing:.12em; font-size:9px; }
+.admin-panel-head span { color:#7bc9a2; font-size:8px; }
+.admin-panel label, .roleplay-label { display:block; margin:12px 0 6px; color:#91a5ba; font-size:9px; letter-spacing:.1em; text-transform:uppercase; }
+.admin-panel form { display:flex; gap:6px; }
+.admin-panel input, .roleplay-panel input, .roleplay-panel textarea { width:100%; min-width:0; padding:9px 10px; border:1px solid rgba(180,205,232,.17); border-radius:7px; color:#eef5fc; background:rgba(3,9,16,.62); font:inherit; }
+.admin-panel form button, .admin-player button { padding:7px 9px; border:1px solid rgba(115,171,242,.35); border-radius:6px; color:#eaf3ff; background:rgba(62,129,207,.22); font-size:10px; }
+.admin-player-list { display:grid; gap:6px; max-height:150px; overflow:auto; }
+.admin-player { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid rgba(190,210,232,.08); }
+.admin-player-list small, .admin-note { color:#8193a7; font-size:9px; line-height:1.5; }
+.admin-panel p { color:#8fc2ff; font-size:10px; }
+.roleplay-open { position:fixed; z-index:27; right:20px; bottom:20px; display:flex; gap:10px; align-items:center; }
+.roleplay-open kbd { padding:2px 6px; border:1px solid rgba(255,255,255,.16); border-radius:4px; color:#8ebdff; background:rgba(255,255,255,.06); font:700 9px 'DM Sans',sans-serif; }
+.roleplay-panel { position:fixed; z-index:31; right:20px; bottom:20px; width:min(390px, calc(100vw - 32px)); max-height:min(76vh, 720px); display:flex; flex-direction:column; overflow:hidden; border:1px solid rgba(174,204,236,.22); border-radius:15px; color:#eaf2fb; background:linear-gradient(150deg,rgba(16,28,43,.97),rgba(6,13,22,.97)); box-shadow:0 28px 90px rgba(0,0,0,.46); }
+.roleplay-head { display:flex; align-items:center; justify-content:space-between; padding:15px 16px; border-bottom:1px solid rgba(190,210,232,.1); }
+.roleplay-head div { display:grid; gap:4px; }
+.roleplay-head small { color:#7da8d8; font-size:8px; letter-spacing:.16em; }
+.roleplay-head strong { font:800 18px 'Manrope',sans-serif; }
+.roleplay-head button { width:30px; height:30px; border:1px solid rgba(180,205,232,.16); border-radius:7px; color:#dcecff; background:rgba(255,255,255,.04); font-size:21px; }
+.roleplay-tabs { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; padding:9px 12px; border-bottom:1px solid rgba(190,210,232,.08); }
+.roleplay-tabs button { padding:8px 4px; border:1px solid transparent; border-radius:6px; color:#8fa2b7; background:transparent; font-size:10px; }
+.roleplay-tabs button.active { border-color:rgba(110,174,255,.27); color:#dcecff; background:rgba(67,132,204,.16); }
+.roleplay-content { padding:12px 14px 14px; overflow:auto; }
+.roleplay-section-title { margin:9px 0 8px; color:#83a6cc; font-size:8px; font-weight:800; letter-spacing:.16em; }
+.roleplay-current { margin-bottom:13px; padding:10px; border:1px solid rgba(113,184,255,.18); border-radius:8px; color:#e7f2ff; background:rgba(60,125,190,.12); font-weight:700; }
+.roleplay-row { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid rgba(190,210,232,.08); }
+.roleplay-row > div { display:grid; gap:3px; min-width:0; }
+.roleplay-row strong { color:#e5edf7; font-size:11px; }
+.roleplay-row small { color:#8193a7; font-size:9px; }
+.roleplay-row button, .roleplay-send { padding:7px 10px; border:1px solid rgba(112,174,245,.35); border-radius:6px; color:#eef6ff; background:linear-gradient(120deg,rgba(48,112,184,.5),rgba(54,88,139,.38)); font-size:9px; white-space:nowrap; }
+.roleplay-row button:disabled { opacity:.55; }
+.roleplay-status { color:#80d7ad; font-size:9px; }
+.roleplay-empty, .roleplay-note, .roleplay-loading, .roleplay-foot, .roleplay-feedback { color:#8598ad; font-size:9px; line-height:1.6; }
+.roleplay-label { margin-top:10px; }
+.roleplay-panel textarea { min-height:70px; resize:vertical; }
+.roleplay-send { width:100%; margin-top:8px; }
+.roleplay-message { margin:8px 0; padding:9px; border-radius:8px; background:rgba(255,255,255,.045); }
+.roleplay-message strong { color:#96c2f5; font-size:9px; }
+.roleplay-message p { margin:5px 0 0; color:#dbe6f2; font-size:10px; }
+.roleplay-feedback { margin:0; padding:9px 14px; color:#9bc7f9; border-top:1px solid rgba(190,210,232,.08); }
+.roleplay-foot { padding:8px 14px; border-top:1px solid rgba(190,210,232,.08); font-size:8px; }
+@media (max-width:680px) {
+  .admin-tools { top:88px; right:12px; width:min(270px,calc(100vw - 24px)); }
+  .roleplay-open { right:12px; bottom:12px; }
+  .roleplay-panel { right:8px; bottom:8px; width:calc(100vw - 16px); max-height:82vh; }
+}
+
+.admin-world-settings { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.admin-world-settings select { min-width:0; padding:7px 8px; border:1px solid rgba(180,205,232,.17); border-radius:6px; color:#eaf2fb; background:#111d2a; font-size:10px; }
+.admin-world-settings button { grid-column:1 / -1; padding:7px 9px; border:1px solid rgba(115,171,242,.35); border-radius:6px; color:#eaf3ff; background:rgba(62,129,207,.22); font-size:10px; }
+
+.roleplay-wallet { display:flex; gap:8px; margin:0 0 12px; }
+.roleplay-wallet span { flex:1; display:flex; justify-content:space-between; gap:6px; padding:9px 10px; border:1px solid rgba(112,174,245,.18); border-radius:7px; color:#8fa3b8; background:rgba(65,119,177,.08); font-size:9px; }
+.roleplay-wallet b { color:#dcecff; font-variant-numeric:tabular-nums; }

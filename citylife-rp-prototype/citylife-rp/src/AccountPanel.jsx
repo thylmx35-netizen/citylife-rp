@@ -19,6 +19,7 @@ export default function AccountPanel({ onProfile }) {
     const profile = await loadProfile();
     if (profile) onProfile(profile);
     setStatus(profile ? `Kayıtlı karakter yüklendi: ${profile.name}` : 'Karakterin şehre girince kaydedilecek.');
+    window.dispatchEvent(new Event('citylife-auth-changed'));
   };
   useEffect(() => { run(async () => { if (await restore()) await load(); }); }, []);
 
@@ -26,7 +27,7 @@ export default function AccountPanel({ onProfile }) {
   if (signedIn) return (
     <div className="account-panel">
       <span role="status">{status}</span>
-      <button type="button" onClick={() => { signOut(); setSignedIn(false); setStatus(''); }}>Çıkış yap</button>
+      <button type="button" onClick={() => { signOut(); setSignedIn(false); setStatus(''); window.dispatchEvent(new Event('citylife-auth-changed')); }}>Çıkış yap</button>
     </div>
   );
   return (

@@ -83,3 +83,8 @@ export async function saveProfile({ name, character, spawn }) {
 
 export const isSignedIn = () => Boolean(session);
 export const economy = (action, extra) => authed('/rest/v1/rpc/economy', { body: { action, ...extra } });
+
+// Server-validated roleplay actions: jobs, vehicle/property purchases and phone messages.
+export const citylifeAction = (action, payload = {}) => authed('/rest/v1/rpc/citylife_action', {
+  body: { p_action: action, p_payload: payload },
+});

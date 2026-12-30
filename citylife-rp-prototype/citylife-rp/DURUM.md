@@ -1,44 +1,54 @@
-# Durum (30.12.2026)
+# CITYLIFE RP — Uygulama Durumu
 
-## Bu turda eklenen
-- Yayalar, yapay trafik (kavşak ışık sırası, takip mesafesi, oyuncuda durma), gün/gece döngüsü ve canlı saat: `src/life.js`
-- Otomatik yeniden bağlanma (6 deneme, artan bekleme), 60 sn içinde odaya ve konuma geri dönüş
-- Hızlı araç kullanımında konumun reddedilmesi hatası düzeltildi
+Güncelleme: 30 Aralık 2026
 
-## Testler
-- Geçti (iki istemci): oda oluşturma, katılma, hareket, araç hızı, ışınlanma reddi, yeniden bağlanma.
-  Gerçek `ws` paketi yerine yalnızca testte kullanılan küçük bir taklit ile yapıldı.
-- Geçti: değişen istemci dosyalarında sözdizimi kontrolü.
-- YAPILAMADI: npm install, npm run build, npm run dev, tarayıcıda oynanış (paket sunucusuna erişim yok).
+## Bu turda güncellenenler
 
-## Kurulum ve yayın
-1. `npm install && npm run build`
-2. Render: build `npm install`, start `npm run start:server`; `ADMIN_KEY`, `MAX_PLAYERS`, `ALLOWED_ORIGINS`
-3. Vercel: `VITE_GAME_SERVER_URL=wss://SERVIS.onrender.com/ws`
+### 3D / GFX
+- Local GLB/GLTF loader; erkek/kadın rigli karakter, ayrı in-place animasyon klipleri, sedan/SUV/coupe ve şehir landmark modelleri için dosya yolları eklendi. Şehir için `public/assets/city/manifest.json` üzerinden 180 adede kadar modüler GLB yerleşimi destekleniyor; örnek manifest eklendi.
+- Model dosyası yoksa prosedürel fallback korunuyor; model varsa fallback gizleniyor.
+- Harita model yuvaları şehir merkezi, yerleşim, sahil ve park bölgelerine genişletildi; yüklenen bina GLB'leri için basit bounding-box çarpışma alanı ekleniyor.
+- Character model materyal adları `skin`, `hair`, `shirt/top/jacket`, `pants` gibi eşleşiyorsa seçilen renkleri uygulamayı deniyor.
+- Ayrı GLB animasyon klipleri `idle.glb`, `walk.glb`, `run.glb`, `jump.glb` yoluyla yüklenebiliyor; rig kemik adları uyumlu ve root-motion kapalı olmalı.
+- Procedural environment reflection map, asphalt bump map, High/Ultra bloom, ACES tone mapping, shadow map ve kalite profilleri korunup genişletildi.
+- Admin panelinden gelen saat ve hava durumu artık GameScene/life simülasyonuna aktarılıyor.
+- Açık hava, bulutlu, yağmur ve sis modları; yağmur parçacığı, değişen sis mesafesi, güneş yoğunluğu ve sokak lambası yoğunluğu ile uygulanıyor.
+- Pause menüsü açıkken oyun girdileri bastırılıyor ve pointer lock bırakılıyor.
+- Mouse yatay hareketi kamera orbit yönünü kontrol ediyor; WASD vektörleri aynı yaw referansından üretiliyor. Kodda yönler tutarlı görünse de gerçek tarayıcıda kontrol testi henüz yapılmadı.
+- Park edilmiş ve trafik araçları için basit tekerlek animasyonu; harici araç modelinde wheel/tire node isimleri varsa onların da döndürülmesi eklendi.
 
-## Tamamlanmayanlar
-Supabase (SQL, hesap, kalıcı kayıt), ekonomi, banka, envanter, meslekler, evler, işletmeler, telefon, sohbet,
-yönetici paneli, karakter modelleri ve animasyon paketleri, PBR/post-processing, yağmur, gerçek mini harita,
-ses ayarları ve konumsal ses, araç fiziği/hasar/yakıt, araç senkronizasyonu.
-Trafik ve yayalar her oyuncuda ayrı hesaplanır. Trafik ışıklarının görsel direği yoktur.
-Yeniden bağlanan oyuncunun ilk hareketi mesafe kontrolünden muaftır.
+### Multiplayer / server
+- Oda sahipliği, oda sahibi geçici bağlantı kaybederse 60 saniye içinde geri dönmesine izin verecek şekilde düzeltildi; süre dolarsa mevcut oyunculardan biri sahipliği devralıyor.
+- Reconnect döngüsü kullanıcı bağlantıyı kapatınca duruyor; tekrar denemeler sınırlı ve exponential backoff kullanıyor.
+- Production Origin allowlist, room message rate limit, max player sınırı, health endpoint, duyuru/kick/world settings işlemleri var.
+- World settings mesajı admin panelinden odadaki tüm istemcilere aktarılıyor.
 
-## Supabase hesap ve karakter kaydı (yeni)
-1. supabase.com'da proje aç, SQL Editor'da `supabase/migrations/001_profiles.sql` dosyasını bir kez çalıştır.
-2. Project Settings içinden Project URL ve anon (publishable) anahtarını al.
-3. Vercel'e `VITE_SUPABASE_URL` ve `VITE_SUPABASE_ANON_KEY` ekleyip yeniden dağıt (yerelde `.env.local`). service_role anahtarını kullanma.
-4. E-posta onayı açıksa Authentication > URL Configuration içinde Site URL'yi Vercel adresin yap.
+### Kalıcı roleplay
+- Supabase SQL migration 003 ile meslekler, araçlar, mülkler, telefon mesajları ve player settings tabloları eklendi. Meslek listesi polis, doktor, paramedik ve güvenlik gibi ek roleplay seçenekleriyle genişletildi.
+- `citylife_action` RPC; state yükleme, meslek seçme, araç/mülk satın alma ve mesaj yollama işlemlerini auth kontrolüyle yürütüyor.
+- Roleplay panelinde nakit/banka özeti ve gelen mesajda gönderen oyuncu adı gösteriliyor.
 
-Testler: giriş, kaydetme, yükleme, oturum geri yükleme ve çıkış taklit edilmiş bir Supabase ile geçti. Gerçek Supabase, SQL ve arayüz denenmedi.
-Kayıt kapsamı: ad, karakter görünümü, başlangıç noktası. Para, envanter ve konum henüz kaydedilmiyor.
+### 3D hazır model kaynakları
+- `MODEL_ASSET_GUIDE.md` içinde Quaternius ve Kenney'nin resmi, CC0 olarak belirtilen model pack sayfaları ve tam dosya isimleri belgelendi.
+- Üçüncü taraf model dosyaları ZIP içine alınmadı; paket indirme aracı bu ortamda erişemedi ve dosya içerikleri gerçek zamanlı doğrulanamadı. Loader yalnızca modelleri eklediğinde kullanıma hazır.
 
-## Ekonomi, envanter, kurye (yeni)
-Kurulum: Supabase SQL Editor'da 001'den sonra `supabase/migrations/002_economy.sql` dosyasını bir kez çalıştır.
-Oyunda `I` ile cüzdan açılır. Bakiye ve eşyalar yalnızca veritabanı fonksiyonuyla değişir.
-Test: yalnızca JavaScript sözdizimi kontrolü. SQL (Postgres yok), arayüz, teslimat akışı ve build DENENMEDİ.
-Sınırlar: teslimat noktasına varış yalnızca istemcide kontrol edilir (sunucu sadece en az 8 sn bekletir);
-eşya kullanmak envanterden düşer ama henüz etkisi yoktur; oyuncular arası transfer yoktur.
+## Kontrol/test sonuçları
 
-## Harita ve sohbet (yeni)
-M: büyük harita. T: sohbet (yalnızca çevrimiçi odada).
-Sohbet sunucu testi taklit ws ile yapıldı. Harita, sohbet arayüzü ve build DENENMEDİ.
+- `node --check server/index.js`, `src/life.js`, `src/multiplayer.js`, `src/account.js`, `src/assets/modelLoader.js`: başarılı.
+- TypeScript transpile syntax scan: 13 JS/JSX dosyası, 0 sözdizimi hatası (son güncelleme sonrası yeniden kontrol edildi).
+- `npm install --no-audit --no-fund` bu ortamda zaman aşımına uğradı; `node_modules` oluşmadı.
+- Bu nedenle `npm run build`, gerçek WebGL tarayıcı testi, iki ayrı istemciyle multiplayer testi, Supabase migration execution ve Render/Vercel deployment testi yapılmadı. Bu turda ayrıca proje klasörü içi yükleme rehberi eklendi ve sahneden çıkarken WebSocket oturumunun düzgün kapatılması düzeltildi.
+
+## Bilinen eksikler
+
+- GLB şehir, karakter, araç ve animasyon dosyaları ayrıca indirilip `public/assets/` içine yerleştirilmeli. Bu ortamdan model arşivleri indirilemedi; gerçek GLB dosyaları teslim ZIP’inde bulunmuyor.
+- Quaternius/Kenney varlıkları stilize game-ready pack'ler; fotogerçekçi GTA V varlıkları değiller.
+- Harita hâlâ prosedürel temel + isteğe bağlı landmark GLB'lerden oluşuyor; bütün şehir blokları hazır model paketinden birleştirilmiş değil.
+- Fizik ve araç sürüşü hâlâ arcade tabanlı; gelişmiş süspansiyon/lastik fiziği yok.
+- NPC ve trafik istemci tarafında simüle ediliyor; server-authoritative multiplayer entity değiller.
+- Meslek seçimi kaydoluyor; kurye dışında işlere ait tam görev zincirleri yok.
+- Araç/mülk alımı kaydoluyor; satın alınan aracın garajdan gerçek networked spawn'ı ve ev iç mekânı henüz yapılmadı.
+- Telefon ilk mesajlaşma altyapısı; tam arama, kişi listesi ve bildirimler yok.
+- Admin paneli oda sahibi araçları; global admin paneli değil.
+- Render oda kodları ve canlı oda state'i bellekte; servis restartında silinir.
+- Supabase tabloları ve RPC'ler canlı projede çalıştırılıp doğrulanmalı.

@@ -25,13 +25,15 @@ export default function EconomyPanel() {
 
   useEffect(() => {
     if (isSignedIn()) run('state');
+    const onAuth = () => { if (isSignedIn()) run('state'); else setData(null); };
     const onKey = (event) => {
-      if (event.code !== 'KeyI' || event.repeat || event.target.closest?.('input')) return;
+      if (event.code !== 'KeyI' || event.repeat || event.target.closest?.('input, textarea')) return;
       document.exitPointerLock?.();
       setOpen((value) => !value);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('citylife-auth-changed', onAuth);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('citylife-auth-changed', onAuth); };
   }, []);
 
   useEffect(() => {

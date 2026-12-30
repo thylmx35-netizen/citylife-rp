@@ -1,0 +1,1 @@
+Optional compatible in-place animation clips: `idle.glb`, `walk.glb`, `run.glb`, `jump.glb`. The animation skeleton must match the character model's bone names and hierarchy. Keep root motion disabled because character translation is controlled by the game controller. Prefer clips embedded in the character GLB when possible.

@@ -4,7 +4,8 @@ import { WebSocket, WebSocketServer } from 'ws';
 
 const PORT = Number(process.env.PORT || 10000);
 const ADMIN_KEY = process.env.ADMIN_KEY || '';
-const MAX_PLAYERS = Math.max(2, Math.min(64, Number(process.env.MAX_PLAYERS || 16)));
+const requestedMaxPlayers = Number(process.env.MAX_PLAYERS || 16);
+const MAX_PLAYERS = Number.isFinite(requestedMaxPlayers) ? Math.max(2, Math.min(64, Math.floor(requestedMaxPlayers))) : 16;
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .split(',')
   .map((value) => value.trim())
@@ -73,6 +74,8 @@ const httpServer = createServer((request, response) => {
       status: 'online',
       websocket: '/ws',
       activeRooms: rooms.size,
+      activePlayers: [...rooms.values()].reduce((total, room) => total + room.players.size, 0),
+      uptimeSeconds: Math.floor(process.uptime()),
     }));
     return;
   }
@@ -85,7 +88,12 @@ const webSocketServer = new WebSocketServer({
   path: '/ws',
   maxPayload: 16 * 1024,
   verifyClient: ({ origin }, done) => {
-    if (ALLOWED_ORIGINS.length === 0 || !origin || ALLOWED_ORIGINS.includes(origin)) {
+    const isProduction = process.env.NODE_ENV === 'production';
+    if (ALLOWED_ORIGINS.length === 0) {
+      done(!isProduction);
+      return;
+    }
+    if (origin && ALLOWED_ORIGINS.includes(origin)) {
       done(true);
       return;
     }
@@ -98,6 +106,15 @@ webSocketServer.on('connection', (socket) => {
   let player = null;
 
   socket.on('message', (raw) => {
+    const now = Date.now();
+    if (!socket.messageWindow || now - socket.messageWindow.startedAt >= 1000) {
+      socket.messageWindow = { startedAt: now, count: 0 };
+    }
+    socket.messageWindow.count += 1;
+    if (socket.messageWindow.count > 90) {
+      send(socket, { type: 'error', message: 'Çok hızlı işlem yapıyorsun. Biraz yavaşla.' });
+      return;
+    }
     let message;
     try {
       message = JSON.parse(raw.toString());
@@ -125,7 +142,7 @@ webSocketServer.on('connection', (socket) => {
         room = rooms.get(saved.code);
         clearTimeout(saved.timer);
         sessions.delete(message.resume);
-        isOwner = !room.ownerId;
+        isOwner = Boolean(saved.state?.isOwner) || !room.ownerId;
       } else if (message.type === 'createRoom') {
         if (!ADMIN_KEY) {
           send(socket, { type: 'error', message: 'Sunucu yöneticisi henüz ADMIN_KEY ayarlamamış.' });
@@ -136,7 +153,7 @@ webSocketServer.on('connection', (socket) => {
           return;
         }
         const code = makeRoomCode();
-        room = { code, ownerId: null, players: new Map(), createdAt: Date.now() };
+        room = { code, ownerId: null, players: new Map(), createdAt: Date.now(), settings: { time: 'auto', weather: 'clear' } };
         rooms.set(code, room);
         isOwner = true;
       } else {
@@ -144,6 +161,10 @@ webSocketServer.on('connection', (socket) => {
         room = rooms.get(code);
         if (!room) {
           send(socket, { type: 'error', message: 'Bu oda koduyla açık bir dünya bulunamadı.' });
+          return;
+        }
+        if (message.resume && room.kickedTokens?.has(String(message.resume))) {
+          send(socket, { type: 'error', message: 'Bu odadan çıkarıldığın için otomatik olarak tekrar katılamazsın.' });
           return;
         }
         if (room.players.size >= MAX_PLAYERS) {
@@ -169,12 +190,13 @@ webSocketServer.on('connection', (socket) => {
         lastMoveAt: 0,
       };
       if (saved?.code === room.code) Object.assign(player, saved.state);
+      player.isOwner = Boolean(isOwner || player.isOwner);
       player.token = randomUUID();
       player.resumed = saved?.code === room.code;
       player.acceptNextMove = player.resumed; // the client kept moving while offline
       player.lastMoveAt = Date.now();
       room.players.set(id, player);
-      if (isOwner) room.ownerId = id;
+      if (player.isOwner) room.ownerId = id;
       joinedRoom = room;
 
       send(socket, {
@@ -186,6 +208,7 @@ webSocketServer.on('connection', (socket) => {
         resumed: player.resumed,
         self: publicPlayer(player),
         maxPlayers: MAX_PLAYERS,
+        settings: room.settings,
         players: Array.from(room.players.values()).filter((item) => item.id !== id).map(publicPlayer),
       });
       broadcast(room, { type: 'playerJoined', player: publicPlayer(player) }, id);
@@ -214,6 +237,43 @@ webSocketServer.on('connection', (socket) => {
       player.z = start.z;
       broadcast(joinedRoom, { type: 'playerUpdated', player: publicPlayer(player) });
       send(socket, { type: 'profileSaved' });
+      return;
+    }
+
+    if (message.type === 'adminAction') {
+      if (!player.isOwner || joinedRoom.ownerId !== player.id) {
+        send(socket, { type: 'error', message: 'Bu işlem yalnızca oda sahibine açık.' });
+        return;
+      }
+      const action = String(message.action || '');
+      if (action === 'announce') {
+        const text = String(message.text || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+        if (!text) return;
+        broadcast(joinedRoom, { type: 'announcement', text, by: player.name, at: Date.now() });
+        return;
+      }
+      if (action === 'worldSettings') {
+        const time = ['auto', 'day', 'night', 'sunset'].includes(message.settings?.time) ? message.settings.time : joinedRoom.settings?.time || 'auto';
+        const weather = ['clear', 'cloudy', 'rain', 'fog'].includes(message.settings?.weather) ? message.settings.weather : joinedRoom.settings?.weather || 'clear';
+        joinedRoom.settings = { time, weather };
+        broadcast(joinedRoom, { type: 'worldSettings', settings: joinedRoom.settings });
+        return;
+      }
+      if (action === 'kick') {
+        const targetId = String(message.playerId || '');
+        const target = joinedRoom.players.get(targetId);
+        if (!target || target.id === player.id) {
+          send(socket, { type: 'error', message: 'Oyuncu bulunamadı.' });
+          return;
+        }
+        target.kicked = true;
+        (joinedRoom.kickedTokens ||= new Set()).add(target.token);
+        send(target.socket, { type: 'kicked', reason: 'Oda sahibi tarafından çıkarıldın.' });
+        target.socket.close(4003, 'Removed by room owner');
+        send(socket, { type: 'adminResult', action: 'kick', playerId: targetId });
+        return;
+      }
+      send(socket, { type: 'error', message: 'Bilinmeyen yönetim işlemi.' });
       return;
     }
 
@@ -260,13 +320,28 @@ webSocketServer.on('connection', (socket) => {
     if (!joinedRoom || !player) return;
     joinedRoom.players.delete(player.id);
     const { code } = joinedRoom;
+    const wasOwner = joinedRoom.ownerId === player.id;
     const { token, x, y, z, rotation, character, spawn } = player;
-    const timer = setTimeout(() => {
+    if (!player.kicked) {
+      if (wasOwner) joinedRoom.ownerId = null; // allow the owner to reclaim the room during the resume window
+      const timer = setTimeout(() => {
+        sessions.delete(token);
+        const liveRoom = rooms.get(code);
+        if (!liveRoom) return;
+        if (liveRoom.ownerId === null && liveRoom.players.size > 0) {
+          const successor = liveRoom.players.values().next().value;
+          liveRoom.ownerId = successor.id;
+          successor.isOwner = true;
+          broadcast(liveRoom, { type: 'ownerChanged', playerId: successor.id });
+        }
+        if (liveRoom.players.size === 0) rooms.delete(code);
+      }, RESUME_MS);
+      timer.unref();
+      sessions.set(token, { code, timer, state: { x, y, z, rotation, character, spawn, isOwner: wasOwner } });
+    } else if (rooms.get(code)?.players.size <= 1) {
+      // Room owner may still be connected; only remove the kicked player's resume ticket.
       sessions.delete(token);
-      if (rooms.get(code)?.players.size === 0) rooms.delete(code);
-    }, RESUME_MS);
-    timer.unref();
-    sessions.set(token, { code, timer, state: { x, y, z, rotation, character, spawn } });
+    }
     broadcast(joinedRoom, { type: 'playerLeft', playerId: player.id, name: player.name });
 
     if (joinedRoom.ownerId === player.id) {

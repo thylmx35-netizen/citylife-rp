@@ -1,94 +1,124 @@
-# CITYLIFE RP — 3D Web Prototype + Multiplayer Room Server
+# CITYLIFE RP — 3D Web Roleplay Prototype
 
-Bu proje Vercel'de çalışan Vite + React + Three.js istemcisi ve Render üzerinde çalışacak WebSocket oda sunucusundan oluşur.
+CITYLIFE RP is an evolving browser-based Three.js/React city roleplay project. The web client is designed for Vercel, the WebSocket room service for Render, and persistent profile/roleplay records for Supabase.
 
-## Özellikler
+> This is a substantially expanded prototype, not a finished GTA/FiveM-scale product. It now includes a richer game foundation and real service integration points, but some features still require third-party GLB assets, live service credentials, and hands-on validation.
 
-- Türkçe giriş ve oyuncu adı
-- Karakter görünümü seçimi ve 3D önizleme
-- Başlangıç noktası seçimi
-- Prosedürel 3D şehir sahnesi
-- Üçüncü şahıs kamera, WASD, koşma ve zıplama
-- Gündüz/gece ve grafik ayarları
-- Render WebSocket sunucusunda oda oluşturma (yönetici anahtarıyla)
-- Oda koduyla katılma
-- Aynı odadaki oyuncuların karakterlerinin ve konumlarının senkronizasyonu
-- Oyuncu ayrılma ve oda sahibi devri
+## Included client systems
 
-## Mimari
+- Turkish entry, character appearance selection and spawn selection
+- Supabase Auth/profile support through the REST API
+- Procedural 3D city, waterfront, plaza, roads, buildings, parked vehicles, pedestrians and simple local traffic
+- Third-person WASD controller, sprint, jump, mouse orbit, camera collision sampling and basic building collision
+- Local GLB/GLTF loader for rigged characters, in-place animation clips, vehicle variants and city landmarks; optional city `manifest.json` can place modular city models
+- Procedural environment reflection map, asphalt bump detail, shadow maps and High/Ultra bloom post-processing
+- Day/night cycle, room-owner time settings, weather presets (clear/cloudy/rain/fog), rain particles and dynamic street lights
+- Basic synthesized footstep/engine feedback; dedicated recorded ambience/SFX pack is not bundled
+- Minimap, room chat, economy/inventory/courier foundation and roleplay panel
+- Persistent job selection, first vehicle/property purchase and phone-message RPC through Supabase
+- Room-owner announcement, kick and world-setting controls
+- WebSocket reconnect attempts with 60-second in-memory resume ticket
 
-- **Vercel:** Oyunun React/Three.js web istemcisi.
-- **Render Web Service:** Sürekli çalışan Node.js + WebSocket oda sunucusu.
-- **Oda kayıtları:** Şimdilik sunucu belleğinde tutulur. Render servisi yeniden başlatılırsa açık odalar ve kodlar silinir.
+## 3D model packs
 
-Bu sürümde hesap sistemi, kalıcı oyuncu kaydı, veri tabanı, araç fiziği, meslekler, ekonomi ve envanter henüz yoktur. Multiplayer şu an oda içi temel oyuncu/konum senkronizasyonudur.
+The model loader is ready for locally hosted GLB assets, but the third-party model files themselves are **not included** in this ZIP. The app uses procedural fallbacks until you add them. See `MODEL_ASSET_GUIDE.md` for file names, city manifest format, rig/scale requirements and official creator pages. See `UPLOAD_GUIDE_TR.md` for the exact GitHub/Vercel/Render folder setup.
 
-## Render'a multiplayer sunucusunu dağıtma
+Recommended sources currently described by their creators as CC0:
+- Quaternius Downtown City MegaKit (300+ modular city pieces): https://quaternius.com/packs/downtowncitymegakit.html
+- Quaternius Universal Base Characters (game-ready male/female humanoid rigs): https://quaternius.com/packs/universalbasecharacters
+- Kenney Car Kit (40+ vehicle models): https://kenney.nl/assets/car-kit
+- Kenney City Kit (Suburban): https://kenney-assets.itch.io/city-kit-suburban
 
-1. Render Dashboard'da **New + → Web Service** seç.
-2. Git sağlayıcısını bağla ve `thylmx35-netizen/citylife-rp` deposunu seç.
-3. **Root Directory** değerini `citylife-rp-prototype/citylife-rp` yap.
-4. Runtime: **Node**.
-5. Build Command: `npm install`.
-6. Start Command: `npm run start:server`.
-7. Environment Variables ekle:
-   - `ADMIN_KEY`: Kendin belirlediğin uzun, tahmin edilmesi zor yönetici anahtarı. Bunu kimseyle paylaşma ve istemci kodlarına yazma.
-   - `MAX_PLAYERS`: `16`
-   - `ALLOWED_ORIGINS`: `https://citylife-rp.vercel.app` (Vercel projendeki gerçek alan adını kullan; Vercel preview alan adlarını da kullanacaksan virgülle ekle).
-8. Deploy tamamlanınca Render'ın verdiği `https://...onrender.com` servis adresini kopyala.
-9. Vercel Dashboard → `citylife-rp` → Settings → Environment Variables bölümünde şunu ekle:
-   - Name: `VITE_GAME_SERVER_URL`
-   - Value: `wss://RENDER-SERVIS-ADRESIN.onrender.com/ws`
-   `RENDER-SERVIS-ADRESIN` kısmını Render'ın verdiği gerçek servis adıyla değiştir.
-10. Vercel'de yeni deployment başlat. Ortam değişkeni build sırasında frontend'e gömüldüğü için yeni deployment gerekir.
+These are stylized game assets rather than photorealistic GTA V assets. Keep original creator license/readme files and do not use ripped GTA/FiveM assets.
 
-Sunucu sağlık kontrolü: `https://RENDER-SERVIS-ADRESIN.onrender.com/health`
+## Architecture
 
-## Yerelde çalıştırma
+- **Vercel:** Vite/React/Three.js web client
+- **Render Web Service:** Node.js + WebSocket room server
+- **Supabase:** Auth, profiles, wallet, inventory, jobs, owned vehicles, properties and phone messages
 
-Node.js 20 veya üzeri gerekir.
+Live room codes and current room state remain in Render process memory; a Render restart closes rooms. Supabase migration files store player/account roleplay data, but live world persistence and cross-server scaling are not implemented.
 
-Terminal 1 — multiplayer sunucusu:
+## Local setup
+
+Requires Node.js 20+.
 
 ```bash
 npm install
-ADMIN_KEY=yerel-test-anahtari npm run start:server
-```
-
-Windows PowerShell'de:
-
-```powershell
-$env:ADMIN_KEY="yerel-test-anahtari"
-npm run start:server
-```
-
-Terminal 2 — web istemcisi:
-
-```bash
 npm run dev
 ```
 
-Yerel istemci `ws://localhost:10000/ws` adresine bağlanır.
+In another terminal start the WebSocket server:
 
-## Güvenlik ve çalışma notları
+```powershell
+$env:ADMIN_KEY="local-development-secret"
+npm run start:server
+```
 
-- `ADMIN_KEY` sadece Render Environment Variables içinde saklanmalı. GitHub'a, Vercel frontend değişkenlerine veya sohbete yazılmamalı.
-- Oda oluşturma isteği sunucuda yönetici anahtarıyla doğrulanır.
-- Oda kodları rastgele üretilir; oyuncu hareketleri sunucuda temel sınır kontrollerinden geçer.
-- Şu an odalar RAM üzerinde tutulur; sunucu yeniden başlarsa odalar kapanır. Kalıcı dünya/karakter kaydı için daha sonra veritabanı eklenmeli.
-- Render ücretsiz web servisleri uzun süre boşta kalınca uykuya geçebilir. İlk bağlantıda yeniden başlaması zaman alabilir ve deploy/yeniden başlatma sırasında WebSocket oyuncuları tekrar bağlanmalıdır.
+On macOS/Linux:
 
-## Vercel ayarları
+```bash
+ADMIN_KEY=local-development-secret npm run start:server
+```
 
-- Framework Preset: Vite
-- Root Directory: `citylife-rp-prototype/citylife-rp`
-- Build Command: `npm run build`
-- Output Directory: `dist`
+Local frontend defaults to `ws://localhost:10000/ws` when no `VITE_GAME_SERVER_URL` is provided.
 
-## Kontroller
+## Supabase setup
 
-- `W A S D`: hareket
-- `Shift`: koş
-- `Space`: zıpla
-- Mouse: kamerayı döndür (oyun alanına tıklayınca fare kilidi alınır)
-- `Esc`: oyun menüsü / fare kilidini bırakma
+Create a Supabase project and run these migrations in order in the SQL editor:
+
+1. `supabase/migrations/001_profiles.sql`
+2. `supabase/migrations/002_economy.sql`
+3. `supabase/migrations/003_roleplay_systems.sql`
+
+Configure these Vercel environment variables:
+
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_ANON_KEY`
+- `VITE_GAME_SERVER_URL`
+
+Use only the public anon/publishable key in the browser. Never place `service_role` or `ADMIN_KEY` in Vite variables or source control.
+
+## Render setup
+
+Create a Render **Web Service** from the Git repository, using the directory containing this `package.json` as Root Directory.
+
+- Runtime: Node
+- Build Command: `npm install`
+- Start Command: `npm run start:server`
+
+Render environment variables:
+
+- `ADMIN_KEY`: long private secret
+- `MAX_PLAYERS`: `16`
+- `ALLOWED_ORIGINS`: comma-separated exact Vercel origin(s), e.g. `https://your-app.vercel.app`
+
+After deployment, set Vercel `VITE_GAME_SERVER_URL` to `wss://YOUR-RENDER-SERVICE.onrender.com/ws` and redeploy. Health check: `https://YOUR-RENDER-SERVICE.onrender.com/health`.
+
+## Controls
+
+- `W A S D`: camera-relative movement
+- `Shift`: run
+- `Space`: jump / vehicle brake
+- Mouse: orbit camera; click scene to lock pointer
+- `F`: enter/exit a nearby parked car
+- `E`: interaction placeholder for not-yet-wired world objects
+- `T`: room chat
+- `I`: wallet/inventory/courier panel
+- `M`: expand minimap
+- `P`: jobs/garage/property/phone panel
+- `Esc`: pause menu / release pointer lock
+
+## Current limitations
+
+- No third-party GLB assets are bundled; add the licensed models described in `MODEL_ASSET_GUIDE.md` to activate ready-made characters, buildings, cars and animation clips.
+- Procedural fallback city and fallback characters remain stylized, not photorealistic.
+- Vehicle handling is still arcade-style and does not yet simulate full suspension/tyre grip.
+- Pedestrians and traffic are local client simulations, not synchronized server-owned entities.
+- Supabase migrations are supplied but must be run in a real project; live credentials were not available for testing.
+- Job selection persists, but only the basic courier route is a playable task loop; other job activity still needs its own missions.
+- Vehicle/property purchase is persisted, but owned vehicles do not yet spawn as fully networked driveable garage vehicles, and properties are not yet enterable interiors.
+- Phone is a first-pass message screen, not a full call/contact/notification app.
+- Admin UI controls the current room only; there is no global site-wide moderation dashboard.
+- Live rooms and room codes are not persisted across Render restarts.
+- This environment did not have project node_modules; `npm install` timed out, so the Vite production build and browser/WebGL playtest could not be completed here.

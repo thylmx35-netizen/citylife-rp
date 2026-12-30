@@ -4,6 +4,8 @@ import EconomyPanel from './EconomyPanel.jsx';
 import MiniMap from './MiniMap.jsx';
 import Chat from './Chat.jsx';
 import AccountPanel from './AccountPanel.jsx';
+import AdminPanel from './AdminPanel.jsx';
+import RoleplayPanel from './RoleplayPanel.jsx';
 import { saveProfile } from './account.js';
 import { connectToRoom, sendSocketMessage } from './multiplayer.js';
 
@@ -71,6 +73,7 @@ export default function App() {
   const [room, setRoom] = useState(null);
   const [onlinePlayers, setOnlinePlayers] = useState([]);
   const [onlineStatus, setOnlineStatus] = useState('offline');
+  const [worldSettings, setWorldSettings] = useState({ time: 'auto', weather: 'clear' });
   const networkRef = useRef({ socket: null, playerId: null, players: [], sendProfile: null });
 
   useEffect(() => {
@@ -90,11 +93,17 @@ export default function App() {
   const updateCharacter = (key, value) => setCharacter((current) => ({ ...current, [key]: value }));
 
   const handleNetworkMessage = (message) => {
+    if (message.type === 'error') {
+      setNotice(message.message || 'Sunucu işlemi başarısız.');
+      return;
+    }
     if (message.type === 'welcome') {
       networkRef.current.playerId = message.playerId;
       networkRef.current.players = message.players || [];
       setOnlinePlayers(message.players || []);
-      setRoom({ code: message.roomCode, isOwner: Boolean(message.isOwner), maxPlayers: message.maxPlayers });
+      const settings = message.settings || { time: 'auto', weather: 'clear' };
+      setWorldSettings(settings);
+      setRoom({ code: message.roomCode, isOwner: Boolean(message.isOwner), maxPlayers: message.maxPlayers, settings });
       setRoomCode(message.roomCode);
       setOnlineStatus('connected');
       setNotice(message.isOwner ? `Dünyan oluşturuldu. Davet kodun: ${message.roomCode}` : `${message.roomCode} odasına bağlandın.`);
@@ -124,6 +133,23 @@ export default function App() {
     }
     if (message.type === 'chat') {
       window.dispatchEvent(new CustomEvent('citylife-chat', { detail: message }));
+      return;
+    }
+    if (message.type === 'announcement') {
+      setNotice(`DUYURU · ${message.by || 'Yönetim'}: ${message.text}`);
+      return;
+    }
+    if (message.type === 'worldSettings') {
+      setWorldSettings(message.settings || { time: 'auto', weather: 'clear' });
+      setRoom((current) => current ? { ...current, settings: message.settings } : current);
+      setNotice('Dünya ayarları güncellendi.');
+      return;
+    }
+    if (message.type === 'kicked') {
+      setOnlineStatus('offline');
+      setRoom(null);
+      setNotice(message.reason || 'Odadan çıkarıldın.');
+      setStep('entry');
       return;
     }
     if (message.type === 'reconnecting') {
@@ -184,6 +210,17 @@ export default function App() {
     saveProfile(profile)
       .then((saved) => saved && setNotice('Karakterin kaydedildi.'))
       .catch((error) => setNotice(`Karakter kaydedilemedi: ${error.message}`));
+  };
+
+  const leaveToEntry = () => {
+    networkRef.current.socket?.close?.();
+    networkRef.current = { socket: null, playerId: null, players: [], sendProfile: null };
+    setRoom(null);
+    setOnlinePlayers([]);
+    setOnlineStatus('offline');
+    setRoomCode('');
+    setMenuOpen(false);
+    setStep('entry');
   };
 
   if (step === 'entry') {
@@ -249,17 +286,19 @@ export default function App() {
 
   return (
     <main className="game-screen">
-      <GameScene mode="game" character={character} night={night} graphics={graphics} onNotice={setNotice} spawn={spawn} networkRef={networkRef} />
+      <GameScene mode="game" character={character} night={night} graphics={graphics} onNotice={setNotice} spawn={spawn} networkRef={networkRef} paused={menuOpen} muted={muted} worldSettings={worldSettings} />
       <div className="game-vignette" />
       <EconomyPanel />
+      <RoleplayPanel />
+      <AdminPanel room={room} players={onlinePlayers} networkRef={networkRef} />
       <header className="game-top-left"><div className="hud-brand"><Brand compact /></div><div className="player-card"><div className="player-avatar">{playerName.slice(0, 1).toUpperCase() || 'C'}</div><div><b>{playerName || 'Şehir Sakini'}</b><small>{room ? `${room.isOwner ? 'DÜNYA SAHİBİ' : 'VATANDAŞ'} · ${onlinePlayers.length + 1} OYUNCU` : 'TEK OYUNCULU ÖNİZLEME'}</small></div><span className="player-online" /></div></header>
       <div className="game-top-right"><div className="clock-card"><small>ŞEHİR SAATİ</small><b>{night ? '23:42' : '16:28'}</b><span>{night ? 'GECE · AÇIK' : 'GÜNDÜZ · AÇIK'}</span></div><button className="game-icon-button" onClick={() => setNight((v) => !v)} title="Gündüz/gece"><span>{night ? '☾' : '☀'}</span></button><button className="game-icon-button" onClick={() => setMuted((v) => !v)} title="Ses aç/kapat"><Icon name="volume" /></button><button className="game-icon-button" onClick={() => setMenuOpen(true)} title="Menü"><Icon name="settings" /></button></div>
       <div className="location-card"><span className="location-pin">⌖</span><div><small>{room ? `ODA KODU · ${room.code}` : 'ŞU AN BULUNDUĞUN YER'}</small><b>{spawn}</b></div></div>
       <MiniMap networkRef={networkRef} />
       <Chat networkRef={networkRef} />
-      <div className="controls-hint"><span><b>W A S D</b> HAREKET</span><i /><span><b>SHIFT</b> KOŞ</span><i /><span><b>SPACE</b> ZIPLA</span><i /><span><b>MOUSE</b> KAMERA</span><i /><span><b>F</b> ARACA BİN / İN</span><i /><span><b>ESC</b> MENÜ</span></div>
+      <div className="controls-hint"><span><b>W A S D</b> HAREKET</span><i /><span><b>SHIFT</b> KOŞ</span><i /><span><b>SPACE</b> ZIPLA</span><i /><span><b>MOUSE</b> KAMERA</span><i /><span><b>F</b> ARACA BİN / İN</span><i /><span><b>I</b> CÜZDAN</span><i /><span><b>P</b> TELEFON</span><i /><span><b>ESC</b> MENÜ</span></div>
       <div className="crosshair" />
-      {menuOpen && <div className="pause-overlay"><div className="pause-panel"><div className="pause-head"><Brand compact /><button className="icon-button" onClick={() => setMenuOpen(false)}><Icon name="close" /></button></div><div className="step-kicker">OYUN MENÜSÜ</div><h2>Bir mola<br /><em>verelim.</em></h2><div className="setting-row"><div><b>Grafik kalitesi</b><small>Görüntü ve performans dengesi</small></div><select value={graphics} onChange={(e) => setGraphics(e.target.value)}><option>Low</option><option>Medium</option><option>High</option><option>Ultra</option></select></div><div className="setting-row"><div><b>Şehir zamanı</b><small>Gündüz ve gece görünümü</small></div><button className="secondary-small" onClick={() => setNight((v) => !v)}>{night ? 'Gece' : 'Gündüz'}</button></div><div className="setting-row"><div><b>Ses efektleri</b><small>Bu prototipte ses paketi bağlı değil</small></div><button className="secondary-small" onClick={() => setMuted((v) => !v)}>{muted ? 'Kapalı' : 'Açık'}</button></div><button className="primary-button resume-button" onClick={() => setMenuOpen(false)}>OYUNA DÖN <Icon name="arrow" /></button><button className="text-button leave-button" onClick={() => { setMenuOpen(false); setStep('entry'); }}>ANA MENÜYE DÖN</button></div></div>}
+      {menuOpen && <div className="pause-overlay"><div className="pause-panel"><div className="pause-head"><Brand compact /><button className="icon-button" onClick={() => setMenuOpen(false)}><Icon name="close" /></button></div><div className="step-kicker">OYUN MENÜSÜ</div><h2>Bir mola<br /><em>verelim.</em></h2><div className="setting-row"><div><b>Grafik kalitesi</b><small>Görüntü ve performans dengesi</small></div><select value={graphics} onChange={(e) => setGraphics(e.target.value)}><option>Low</option><option>Medium</option><option>High</option><option>Ultra</option></select></div><div className="setting-row"><div><b>Şehir zamanı</b><small>Gündüz ve gece görünümü</small></div><button className="secondary-small" onClick={() => setNight((v) => !v)}>{night ? 'Gece' : 'Gündüz'}</button></div><div className="setting-row"><div><b>Ses efektleri</b><small>Bu prototipte ses paketi bağlı değil</small></div><button className="secondary-small" onClick={() => setMuted((v) => !v)}>{muted ? 'Kapalı' : 'Açık'}</button></div><button className="primary-button resume-button" onClick={() => setMenuOpen(false)}>OYUNA DÖN <Icon name="arrow" /></button><button className="text-button leave-button" onClick={leaveToEntry}>ANA MENÜYE DÖN</button></div></div>}
       {notice && <div className="toast game-toast">{notice}</div>}
       <div className="build-watermark">CITYLIFE RP <span>·</span> DEVELOPMENT BUILD 0.1</div>
     </main>
