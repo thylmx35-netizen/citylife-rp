@@ -1,0 +1,68 @@
+CITYLIFE RP v0.3.1 — ÖNCE BUNU OKU
+
+BU ZIP NEDİR?
+- Bu paket, yüklediğin CITYLIFE RP projesinin güncellenmiş kaynak kodudur.
+- Vercel web istemcisi, Render WebSocket sunucusu ve Supabase SQL migration'ları birlikte bulunur.
+- ZIP'in içinde gerçek üçüncü taraf GLB model veya kayıtlı ses arşivi bulunmaz. Model yükleyici ve yerleştirme manifestleri vardır; model paketlerini MODEL_ASSET_GUIDE.md içindeki resmi sayfalardan indirip public/assets klasörüne yerleştirmelisin.
+
+ÖNEMLİ GÜVENLİK
+- .env dosyasını GitHub'a yükleme.
+- ADMIN_KEY veya Supabase service_role anahtarını Vercel'in VITE_ değişkeni yapma.
+- .env.example sadece örnektir; içindeki değerler gerçek anahtar değildir.
+
+GITHUB
+- ZIP'i aç.
+- İçindeki citylife-rp klasörünün içindeki DOSYA ve KLASÖRLERİ, GitHub deposundaki package.json dosyasının bulunacağı mevcut proje klasörüne yükle.
+- Yeni bir citylife-rp/citylife-rp iç içe klasörü oluşturma.
+- Önceki proje yolun: citylife-rp-prototype/citylife-rp
+- GitHub'a Commit changes yap.
+
+VERCEL
+- Project Root Directory: citylife-rp-prototype/citylife-rp
+- Build: npm run build
+- Output: dist
+- Config environment variable:
+  VITE_GAME_SERVER_URL=wss://citylife-server.onrender.com/ws
+- Bu değişkeni Production için kaydet ve yeniden deploy et.
+
+RENDER
+- Aynı GitHub deposunu kullan.
+- Root Directory: citylife-rp-prototype/citylife-rp
+- Build: npm install
+- Start: npm run start:server
+- Environment:
+  ADMIN_KEY = kendin oluşturduğun uzun gizli anahtar
+  MAX_PLAYERS = 16
+  ALLOWED_ORIGINS = https://citylife-rp.vercel.app
+- ALLOWED_ORIGINS değerine /ws veya wss:// ekleme; yalnızca https:// ile başlayan sitenin origin adresini yaz.
+- ADMIN_KEY değerini oyundaki yeni dünya oluşturma alanına sen girersin. Kimseyle paylaşma.
+- Render'ı redeploy et.
+
+BAĞLANTI TESTİ
+1. Render adresinin sonuna /health ekle:
+   https://citylife-server.onrender.com/health
+2. Yeni server sürümünde configuration.adminKeyConfigured=true olmalı.
+3. configuration.allowedOriginsConfigured=true olmalı.
+4. Vercel giriş ekranındaki SUNUCU BAĞLANTISINI TEST ET düğmesi ile frontend origin kontrolünü yap; frontendOriginAllowed=true olmalı.
+5. Sonra yönetici anahtarıyla yeni dünya oluşturmayı dene.
+
+SUPABASE
+- supabase/migrations içindeki SQL dosyalarını sırasıyla Supabase SQL Editor'de çalıştır.
+- Vercel'e sadece VITE_SUPABASE_URL ve public anon/publishable key ekle.
+- service_role anahtarını asla browser'a açma.
+
+TESTLER
+- npm install
+- npm test
+- npm run build
+- npm run start:server
+- İki ayrı tarayıcı profiliyle oda oluşturma/katılma testi.
+
+Bu ortamda Node unit testleri ve JS/JSX sözdizim taraması başarılı oldu. Vite production build, gerçek tarayıcı/WebGL ve canlı iki-istemci testi bu ortamda yapılamadı. ZIP'i deploy ettikten sonra bu testleri kendi Vercel/Render ortamında yapmalısın.
+
+Daha fazla bilgi:
+- README.md
+- UPLOAD_GUIDE_TR.md
+- RENDER_CONNECTION_FIX_TR.md
+- MODEL_ASSET_GUIDE.md
+- DURUM.md

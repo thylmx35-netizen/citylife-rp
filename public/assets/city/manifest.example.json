@@ -1,0 +1,9 @@
+{
+  "items": [
+    { "file": "/assets/city/downtown-block-a.glb", "name": "Downtown Block A", "position": [-90, 0, -90], "rotation": 0, "scale": 1, "collider": true },
+    { "file": "/assets/city/downtown-block-b.glb", "name": "Downtown Block B", "position": [-30, 0, -90], "rotation": 1.5708, "scale": 1, "collider": true },
+    { "file": "/assets/city/residential-block-a.glb", "name": "Residential Block A", "position": [-90, 0, 90], "rotation": 0, "scale": 1, "collider": true },
+    { "file": "/assets/city/waterfront-block-a.glb", "name": "Waterfront Block A", "position": [150, 0, 60], "rotation": 0, "scale": 1, "collider": true },
+    { "file": "/assets/city/park-props-a.glb", "name": "Central Park Props", "position": [72, 0, -72], "rotation": 0, "scale": 1, "collider": false }
+  ]
+}

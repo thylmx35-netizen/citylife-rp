@@ -1,0 +1,17 @@
+{
+  "characters": {
+    "male": "/assets/characters/citizen-male.glb",
+    "female": "/assets/characters/citizen-female.glb"
+  },
+  "animations": {
+    "idle": "/assets/animations/idle.glb",
+    "walk": "/assets/animations/walk.glb",
+    "run": "/assets/animations/run.glb",
+    "jump": "/assets/animations/jump.glb"
+  },
+  "vehicles": {
+    "sedan": "/assets/vehicles/sedan.glb",
+    "suv": "/assets/vehicles/suv.glb",
+    "coupe": "/assets/vehicles/coupe.glb"
+  }
+}
